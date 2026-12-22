@@ -5,6 +5,7 @@ export const MAIL_TM_BASE = 'https://api.mail.tm';
 const MAILBOX_STORAGE_KEY = 'cleanid_mailtm_mailbox_v1';
 
 export interface MailTmMailbox {
+  baseUrl?: string;
   id: string;
   address: string;
   password: string;
@@ -110,6 +111,7 @@ export async function loadMailbox(): Promise<MailTmMailbox | null> {
       address: parsed.address,
       password: parsed.password ?? '',
       token: parsed.token,
+      baseUrl: parsed.baseUrl,
       createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : Date.now(),
     };
   } catch {
@@ -139,80 +141,86 @@ async function fetchJsonWithTimeout(
       referrerPolicy: 'no-referrer',
     });
   } finally {
-    window.clearTimeout(timer);
-  }
-}
+    window.clearTimconst PROVIDERS = ['https://mail.tm', 'https://mail.gw'];
 
 export async function createVirginMailbox(): Promise<MailTmMailbox> {
-  // 1. Discover an active domain
-  const domRes = await fetchJsonWithTimeout(`${MAIL_TM_BASE}/domains?page=1`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-  });
-  if (!domRes.ok) {
-    throw new Error(`No se pudieron obtener dominios de Mail.tm (HTTP ${domRes.status}).`);
-  }
-  const domJson = (await domRes.json()) as {
-    'hydra:member'?: { domain: string; isActive?: boolean; isPrivate?: boolean }[];
-  };
-  const domains = (domJson['hydra:member'] ?? []).filter(
-    (d) => d.domain && d.isActive !== false && !d.isPrivate
-  );
-  if (domains.length === 0) {
-    throw new Error('No hay dominios públicos disponibles en Mail.tm ahora.');
-  }
+  let lastError = 'No se pudo conectar con los servidores de correo.';
 
-  const chosenDomain = domains[0].domain;
-  const localPart = `cid_${randomChars('abcdefghijklmnopqrstuvwxyz0123456789', 10)}`;
-  const address = `${localPart}@${chosenDomain}`;
-  const password = `C!${randomChars('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', 16)}`;
+  for (const base of PROVIDERS) {
+    try {
+      const domRes = await fetchJsonWithTimeout(`${base}/domains?page=1`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      if (!domRes.ok) {
+        lastError = `Servidor ${base} respondió HTTP ${domRes.status}`;
+        continue;
+      }
 
-  // 2. Create mailbox account
-  const accRes = await fetchJsonWithTimeout(`${MAIL_TM_BASE}/accounts`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({ address, password }),
-  });
-  if (!accRes.ok) {
-    const errText = await accRes.text().catch(() => '');
-    throw new Error(
-      `Error al crear buzón (${accRes.status})${errText ? `: ${errText.slice(0, 90)}` : ''}`
-    );
+      const domJson = await domRes.json();
+      const rawList = Array.isArray(domJson)
+        ? domJson
+        : (domJson?.['hydra:member'] ?? domJson?.member ?? []);
+
+      const domains = rawList.filter(
+        (d: any) => d && d.domain && d.isActive !== false && !d.isPrivate
+      );
+      if (domains.length === 0) {
+        lastError = `Sin dominios libres en ${base}`;
+        continue;
+      }
+
+      const chosenDomain = domains[0].domain;
+      const localPart = `cid_${randomChars('abcdefghijklmnopqrstuvwxyz0123456789', 10)}`;
+      const address = `${localPart}@${chosenDomain}`;
+      const password = `C!${randomChars('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', 16)}`;
+
+      const accRes = await fetchJsonWithTimeout(`${base}/accounts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ address, password }),
+      });
+      if (!accRes.ok) continue;
+      const accJson = (await accRes.json()) as { id: string; address: string };
+
+      const tokRes = await fetchJsonWithTimeout(`${base}/token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ address: accJson.address, password }),
+      });
+      if (!tokRes.ok) continue;
+      const tokJson = (await tokRes.json()) as { token: string };
+
+      const mailbox: MailTmMailbox = {
+        id: accJson.id,
+        address: accJson.address,
+        password,
+        token: tokJson.token,
+        createdAt: Date.now(),
+        baseUrl: base,
+      };
+      await saveMailbox(mailbox);
+      return mailbox;
+    } catch (e: any) {
+      lastError = e?.message || lastError;
+    }
   }
-  const accJson = (await accRes.json()) as { id: string; address: string };
+  throw new Error(lastError);
+}
 
-  // 3. Authenticate and retrieve JWT token
-  const tokRes = await fetchJsonWithTimeout(`${MAIL_TM_BASE}/token`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({ address: accJson.address, password }),
-  });
-  if (!tokRes.ok) {
-    throw new Error(`Error al autenticar buzón en Mail.tm (HTTP ${tokRes.status}).`);
-  }
-  const tokJson = (await tokRes.json()) as { token: string };
-
-  const mailbox: MailTmMailbox = {
-    id: accJson.id,
-    address: accJson.address,
-    password,
-    token: tokJson.token,
-    createdAt: Date.now(),
-  };
-  await saveMailbox(mailbox);
-  return mailbox;
+ return mailbox;
 }
 
 export async function fetchInboxMessages(
   mailbox: MailTmMailbox
 ): Promise<MailTmMessage[]> {
-  const res = await fetchJsonWithTimeout(`${MAIL_TM_BASE}/messages?page=1`, {
+  const res = await fetchJsonWithTimeout(`${mailbox.baseUrl || MAIL_TM_BASE}/messages?page=1`, {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${mailbox.token}`,
@@ -244,7 +252,7 @@ export async function fetchInboxMessages(
       let fullText = item.intro ?? '';
       try {
         const detailRes = await fetchJsonWithTimeout(
-          `${MAIL_TM_BASE}/messages/${item.id}`,
+          `${mailbox.baseUrl || MAIL_TM_BASE}/messages/${item.id}`,
           {
             method: 'GET',
             headers: {
@@ -297,7 +305,7 @@ export async function destroyMailbox(mailbox: MailTmMailbox | null): Promise<{
   if (mailbox?.id && mailbox?.token) {
     try {
       const res = await fetchJsonWithTimeout(
-        `${MAIL_TM_BASE}/accounts/${mailbox.id}`,
+        `${mailbox.baseUrl || MAIL_TM_BASE}/accounts/${mailbox.id}`,
         {
           method: 'DELETE',
           headers: {
