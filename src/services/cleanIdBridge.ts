@@ -1,0 +1,290 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { Clipboard } from '@capacitor/clipboard';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import type {
+  ContainerProfile,
+  NativeEnvironmentStatus,
+  NativeSessionStats,
+} from '../types';
+import { USER_AGENT_PRESETS } from '../data/platforms';
+import { sanitizeUrl } from '../utils/urlSanitizer';
+
+export interface LaunchBrowserOptions {
+  url: string;
+  profileId: string;
+  profileName: string;
+  platform: string;
+  userAgent: string;
+  blockTrackers: boolean;
+  blockThirdPartyCookies: boolean;
+  stripUrlParams: boolean;
+  sendDntGpc: boolean;
+  disableGeolocation: boolean;
+  reduceWebRtc: boolean;
+  shieldLevel: 'balanced' | 'strict';
+  enableJavascript: boolean;
+  ephemeral: boolean;
+  customBlockedDomains: string[];
+}
+
+export interface WipeResult {
+  success: boolean;
+  bytesFreed: number;
+  itemsWiped: number;
+  message: string;
+}
+
+export interface CleanIdPrivacyPluginInterface {
+  getEnvironmentStatus(): Promise<NativeEnvironmentStatus>;
+  getSessionStats(): Promise<NativeSessionStats>;
+  launchIsolatedBrowser(
+    options: LaunchBrowserOptions
+  ): Promise<{ launched: boolean; sessionSuffix: string }>;
+  wipeSessionData(options: { profileId: string }): Promise<WipeResult>;
+  wipeAllData(): Promise<WipeResult>;
+  openSystemSettings(options: {
+    target: 'vpn' | 'dns' | 'network' | 'location' | 'app_info';
+  }): Promise<{ opened: boolean }>;
+  stripTrackingParams(options: {
+    url: string;
+  }): Promise<{ cleanUrl: string; removedParams: string[] }>;
+}
+
+const CleanIdPrivacy = registerPlugin<CleanIdPrivacyPluginInterface>(
+  'CleanIdPrivacy'
+);
+
+export const isNativeAndroid = () =>
+  Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+
+export async function configureNativeBars(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await StatusBar.setOverlaysWebView({ overlay: false });
+    await StatusBar.setBackgroundColor({ color: '#080D16' });
+    await StatusBar.setStyle({ style: Style.Dark });
+  } catch {
+    // Native MainActivity already configures visible status/nav bars + WindowInsets
+  }
+}
+
+export function onAppResume(callback: () => void): () => void {
+  if (!Capacitor.isNativePlatform()) {
+    const handler = () => {
+      if (document.visibilityState === 'visible') callback();
+    };
+    document.addEventListener('visibilitychange', handler);
+    return () => document.removeEventListener('visibilitychange', handler);
+  }
+  const listenerPromise = App.addListener('appStateChange', ({ isActive }) => {
+    if (isActive) callback();
+  });
+  return () => {
+    void listenerPromise.then((h) => h.remove());
+  };
+}
+
+export async function triggerHaptic(
+  style: ImpactStyle = ImpactStyle.Light
+): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await Haptics.impact({ style });
+  } catch {
+    // Ignore unsupported devices
+  }
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      await Clipboard.write({ string: text });
+      return true;
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function getEnvironmentStatus(): Promise<NativeEnvironmentStatus> {
+  if (isNativeAndroid()) {
+    try {
+      return await CleanIdPrivacy.getEnvironmentStatus();
+    } catch {
+      // Fallback below if plugin unavailable
+    }
+  }
+  return {
+    isNative: false,
+    platform: 'web-preview',
+    androidVersion: 'Vista previa web',
+    apiLevel: 0,
+    networkType: navigator.onLine ? 'WIFI' : 'NONE',
+    isVpnActive: false,
+    privateDnsActive: false,
+    privateDnsServer: '',
+    locale: navigator.language || 'es-ES',
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    webViewVersion: 'Navegador local',
+    supportsMultiProcess: false,
+    cacheBytes: 0,
+    isolatedDirsCount: 0,
+    activeSessionSuffix: 'preview',
+    screenDensity: window.devicePixelRatio || 1,
+  };
+}
+
+export async function getNativeSessionStats(): Promise<NativeSessionStats | null> {
+  if (!isNativeAndroid()) return null;
+  try {
+    return await CleanIdPrivacy.getSessionStats();
+  } catch {
+    return null;
+  }
+}
+
+export async function launchProfileContainer(
+  profile: ContainerProfile,
+  customBlockedDomains: string[]
+): Promise<{ ok: boolean; message: string; cleanUrl: string }> {
+  const sanitized = profile.settings.stripUrlParams
+    ? sanitizeUrl(profile.url)
+    : { cleanUrl: profile.url, removedParams: [], valid: true };
+  const targetUrl = sanitized.cleanUrl || profile.url;
+  const uaPreset = USER_AGENT_PRESETS[profile.settings.userAgentPreset];
+
+  if (isNativeAndroid()) {
+    try {
+      const res = await CleanIdPrivacy.launchIsolatedBrowser({
+        url: targetUrl,
+        profileId: profile.id,
+        profileName: profile.name,
+        platform: profile.platform,
+        userAgent: uaPreset?.value ?? '',
+        blockTrackers: profile.settings.blockTrackers,
+        blockThirdPartyCookies: profile.settings.blockThirdPartyCookies,
+        stripUrlParams: profile.settings.stripUrlParams,
+        sendDntGpc: profile.settings.sendDntGpc,
+        disableGeolocation: profile.settings.disableGeolocation,
+        reduceWebRtc: profile.settings.reduceWebRtc,
+        shieldLevel: profile.settings.shieldLevel,
+        enableJavascript: profile.settings.enableJavascript,
+        ephemeral: profile.mode === 'ephemeral',
+        customBlockedDomains,
+      });
+      return {
+        ok: res.launched,
+        message: `Contenedor "${res.sessionSuffix}" iniciado en proceso aislado.`,
+        cleanUrl: targetUrl,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo iniciar el contenedor aislado.',
+        cleanUrl: targetUrl,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    message:
+      'Modo vista previa web: instala el APK en Android para abrir el contenedor WebView aislado nativo.',
+    cleanUrl: targetUrl,
+  };
+}
+
+export async function wipeProfileStorage(
+  profileId: string
+): Promise<WipeResult> {
+  if (isNativeAndroid()) {
+    try {
+      return await CleanIdPrivacy.wipeSessionData({ profileId });
+    } catch (err) {
+      return {
+        success: false,
+        bytesFreed: 0,
+        itemsWiped: 0,
+        message:
+          err instanceof Error ? err.message : 'Error al purgar el perfil.',
+      };
+    }
+  }
+  return {
+    success: true,
+    bytesFreed: 0,
+    itemsWiped: 1,
+    message: 'Simulación web: sesión local del perfil marcada como limpia.',
+  };
+}
+
+export async function wipeAllStorage(): Promise<WipeResult> {
+  if (isNativeAndroid()) {
+    try {
+      return await CleanIdPrivacy.wipeAllData();
+    } catch (err) {
+      return {
+        success: false,
+        bytesFreed: 0,
+        itemsWiped: 0,
+        message:
+          err instanceof Error ? err.message : 'Error en purga total nativa.',
+      };
+    }
+  }
+  return {
+    success: true,
+    bytesFreed: 0,
+    itemsWiped: 1,
+    message: 'Simulación web: contadores y registros locales purgados.',
+  };
+}
+
+export async function openAndroidSettings(
+  target: 'vpn' | 'dns' | 'network' | 'location' | 'app_info'
+): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  try {
+    const res = await CleanIdPrivacy.openSystemSettings({ target });
+    return res.opened;
+  } catch {
+    return false;
+  }
+}
+
+export async function checkPublicIp(): Promise<{
+  ok: boolean;
+  ip?: string;
+  error?: string;
+}> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 7000);
+  try {
+    const res = await fetch('https://api.ipify.org?format=json', {
+      signal: controller.signal,
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { ip?: string };
+    if (!data.ip) throw new Error('Respuesta sin IP');
+    return { ok: true, ip: data.ip };
+  } catch {
+    return {
+      ok: false,
+      error: 'Sin conexión o bloqueado por VPN/red.',
+    };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
