@@ -463,7 +463,7 @@ class CleanSessionActivity : AppCompatActivity() {
         settings.cacheMode = if (ephemeral) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         settings.setSupportMultipleWindows(false)
         settings.javaScriptCanOpenWindowsAutomatically = false
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOWED
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.saveFormData = false
