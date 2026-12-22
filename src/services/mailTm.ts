@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 
-export const MAIL_TM_BASE = 'https://api.mail.gw';
+export const MAIL_TM_BASE = 'https://guerrillamail.com';
 const MAILBOX_STORAGE_KEY = 'cleanid_mailtm_mailbox_v1';
 
 export interface MailTmMailbox {
@@ -24,68 +24,26 @@ export interface MailTmMessage {
   otpCode: string | null;
 }
 
-function randomChars(alphabet: string, length: number): string {
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
-  let out = '';
-  for (let i = 0; i < length; i++) {
-    out += alphabet[bytes[i] % alphabet.length];
-  }
-  return out;
-}
-
 function stripHtmlTags(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/**
- * Extracts likely 4-to-8 digit OTP verification codes from email subject/body.
- * Prioritizes numbers near verification keywords and avoids false positives like years.
- */
 export function extractOtpCode(subject: string, body: string): string | null {
-  const combined = `${subject}\n${body}`.replace(/\s+/g, ' ');
-  if (!combined.trim()) return null;
+  const combined = `${subject} ${body}`;
+  const contextMatch = combined.match(/(?:c[oó]digo|code|otp|verificaci[oó]n|pin|clave)[^0-9]{0,20}(\d{4,8})/i);
+  if (contextMatch) return contextMatch[1];
+  const standalone = combined.match(/\b(\d{6})\b/) || combined.match(/\b(\d{4,8})\b/);
+  return standalone ? standalone[1] : null;
+}
 
-  // 1. Contextual match near OTP keywords (highest precision)
-  const keywordPatterns = [
-    /(?:c[oó]digo|code|otp|pin|token|clave|verification|verificaci[oó]n|confirmaci[oó]n|passcode|security)\D{0,28}\b(\d{4,8})\b/gi,
-    /\b(\d{4,8})\b\D{0,24}(?:is your|es tu|code|c[oó]digo|otp|to verify|para verificar|expires|expira)/gi,
-  ];
-
-  for (const regex of keywordPatterns) {
-    const match = regex.exec(combined);
-    if (match?.[1]) return match[1];
-  }
-
-  // 2. Spaced/hyphenated 6-digit codes like "123-456" or "123 456"
-  const splitMatch = combined.match(/\b(\d{3})[-\s](\d{3})\b/);
-  if (splitMatch) return `${splitMatch[1]}${splitMatch[2]}`;
-
-  // 3. Fallback: standalone 5-8 digit code in subject first, then body
-  const subjectMatch = subject.match(/\b(\d{4,8})\b/);
-  if (subjectMatch?.[1]) {
-    const n = Number(subjectMatch[1]);
-    if (!(subjectMatch[1].length === 4 && n >= 1990 && n <= 2035)) {
-      return subjectMatch[1];
-    }
-  }
-
-  const allMatches = combined.match(/\b(\d{4,8})\b/g) ?? [];
-  for (const token of allMatches) {
-    const n = Number(token);
-    // Skip likely calendar years unless it was matched by keywords above
-    if (token.length === 4 && n >= 1990 && n <= 2035) continue;
-    return token;
-  }
-
-  return null;
+async function fetchApi(params: string): Promise<any> {
+  const url = `${MAIL_TM_BASE}?${params}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 export async function saveMailbox(mailbox: MailTmMailbox): Promise<void> {
@@ -99,19 +57,16 @@ export async function saveMailbox(mailbox: MailTmMailbox): Promise<void> {
 
 export async function loadMailbox(): Promise<MailTmMailbox | null> {
   try {
-    const raw = Capacitor.isNativePlatform()
-      ? (await Preferences.get({ key: MAILBOX_STORAGE_KEY })).value
-      : localStorage.getItem(MAILBOX_STORAGE_KEY);
+    let raw: string | null = null;
+    if (Capacitor.isNativePlatform()) {
+      const res = await Preferences.get({ key: MAILBOX_STORAGE_KEY });
+      raw = res.value;
+    } else {
+      raw = localStorage.getItem(MAILBOX_STORAGE_KEY);
+    }
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<MailTmMailbox>;
-    if (!parsed.id || !parsed.address || !parsed.token) return null;
-    return {
-      id: parsed.id,
-      address: parsed.address,
-      password: parsed.password ?? '',
-      token: parsed.token,
-      createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : Date.now(),
-    };
+    const parsed = JSON.parse(raw) as MailTmMailbox;
+    return parsed && parsed.address && parsed.token ? parsed : null;
   } catch {
     return null;
   }
@@ -125,189 +80,59 @@ export async function clearLocalMailbox(): Promise<void> {
   }
 }
 
-async function fetchJsonWithTimeout(
-  url: string,
-  init: RequestInit = {},
-  timeoutMs = 10000
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
-      referrerPolicy: 'no-referrer',
-    });
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
 export async function createVirginMailbox(): Promise<MailTmMailbox> {
-  // 1. Discover an active domain
-  const domRes = await fetchJsonWithTimeout(`${MAIL_TM_BASE}/domains?page=1`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-  });
-  if (!domRes.ok) {
-    throw new Error(`No se pudieron obtener dominios de Mail.tm (HTTP ${domRes.status}).`);
+  const data = await fetchApi('f=get_email_address&lang=es');
+  if (!data || !data.email_addr || !data.sid_token) {
+    throw new Error('No se pudo generar el correo temporal. Intenta de nuevo.');
   }
-  const domJson = (await domRes.json()) as {
-    'hydra:member'?: { domain: string; isActive?: boolean; isPrivate?: boolean }[];
-  };
-  const domains = (domJson['hydra:member'] ?? []).filter(
-    (d) => d.domain && d.isActive !== false && !d.isPrivate
-  );
-  if (domains.length === 0) {
-    throw new Error('No hay dominios públicos disponibles en Mail.tm ahora.');
-  }
-
-  const chosenDomain = domains[0].domain;
-  const localPart = `cid_${randomChars('abcdefghijklmnopqrstuvwxyz0123456789', 10)}`;
-  const address = `${localPart}@${chosenDomain}`;
-  const password = `C!${randomChars('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', 16)}`;
-
-  // 2. Create mailbox account
-  const accRes = await fetchJsonWithTimeout(`${MAIL_TM_BASE}/accounts`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({ address, password }),
-  });
-  if (!accRes.ok) {
-    const errText = await accRes.text().catch(() => '');
-    throw new Error(
-      `Error al crear buzón (${accRes.status})${errText ? `: ${errText.slice(0, 90)}` : ''}`
-    );
-  }
-  const accJson = (await accRes.json()) as { id: string; address: string };
-
-  // 3. Authenticate and retrieve JWT token
-  const tokRes = await fetchJsonWithTimeout(`${MAIL_TM_BASE}/token`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({ address: accJson.address, password }),
-  });
-  if (!tokRes.ok) {
-    throw new Error(`Error al autenticar buzón en Mail.tm (HTTP ${tokRes.status}).`);
-  }
-  const tokJson = (await tokRes.json()) as { token: string };
-
   const mailbox: MailTmMailbox = {
-    id: accJson.id,
-    address: accJson.address,
-    password,
-    token: tokJson.token,
+    id: String(data.sid_token),
+    address: String(data.email_addr),
+    password: '',
+    token: String(data.sid_token),
     createdAt: Date.now(),
   };
   await saveMailbox(mailbox);
   return mailbox;
 }
 
-export async function fetchInboxMessages(
-  mailbox: MailTmMailbox
-): Promise<MailTmMessage[]> {
-  const res = await fetchJsonWithTimeout(`${MAIL_TM_BASE}/messages?page=1`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${mailbox.token}`,
-      Accept: 'application/json',
-    },
-  });
-  if (res.status === 401) {
-    throw new Error('MAILBOX_EXPIRED');
-  }
-  if (!res.ok) {
-    throw new Error(`Error leyendo bandeja (HTTP ${res.status})`);
-  }
+export async function fetchInboxMessages(mailbox: MailTmMailbox): Promise<MailTmMessage[]> {
+  const data = await fetchApi(`f=get_email_list&offset=0&sid_token=${encodeURIComponent(mailbox.token)}`);
+  const list = Array.isArray(data?.list) ? data.list : [];
+  const messages: MailTmMessage[] = [];
 
-  const json = (await res.json()) as {
-    'hydra:member'?: Array<{
-      id: string;
-      from?: { address?: string; name?: string };
-      subject?: string;
-      intro?: string;
-      seen?: boolean;
-      createdAt?: string;
-    }>;
-  };
-  const items = json['hydra:member'] ?? [];
-
-  // Fetch full body for the latest 8 messages so OTP extraction is accurate
-  const enriched = await Promise.all(
-    items.slice(0, 8).map(async (item): Promise<MailTmMessage> => {
-      let fullText = item.intro ?? '';
-      try {
-        const detailRes = await fetchJsonWithTimeout(
-          `${MAIL_TM_BASE}/messages/${item.id}`,
-          {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${mailbox.token}`,
-              Accept: 'application/json',
-            },
-          },
-          7000
-        );
-        if (detailRes.ok) {
-          const detail = (await detailRes.json()) as {
-            text?: string;
-            html?: string[];
-            intro?: string;
-          };
-          const htmlJoined = Array.isArray(detail.html) ? detail.html.join(' ') : '';
-          fullText =
-            (detail.text && detail.text.trim()) ||
-            (htmlJoined ? stripHtmlTags(htmlJoined) : '') ||
-            detail.intro ||
-            item.intro ||
-            '';
-        }
-      } catch {
-        // Keep intro preview if detail fetch times out
+  for (const item of list.slice(0, 15)) {
+    let fullText = String(item.mail_excerpt || '');
+    try {
+      const detail = await fetchApi(`f=fetch_email&email_id=${encodeURIComponent(item.mail_id)}&sid_token=${encodeURIComponent(mailbox.token)}`);
+      if (detail && detail.mail_body) {
+        fullText = stripHtmlTags(String(detail.mail_body));
       }
-
-      const subject = item.subject ?? '(Sin asunto)';
-      return {
-        id: item.id,
-        fromAddress: item.from?.address ?? 'desconocido',
-        fromName: item.from?.name ?? '',
-        subject,
-        intro: item.intro ?? '',
-        text: fullText,
-        createdAt: item.createdAt ?? new Date().toISOString(),
-        seen: Boolean(item.seen),
-        otpCode: extractOtpCode(subject, fullText),
-      };
-    })
-  );
-
-  return enriched;
+    } catch {
+      // mantener extracto
+    }
+    const subject = String(item.mail_subject || '(Sin asunto)');
+    messages.push({
+      id: String(item.mail_id),
+      fromAddress: String(item.mail_from || 'desconocido'),
+      fromName: String(item.mail_from || ''),
+      subject,
+      intro: String(item.mail_excerpt || ''),
+      text: fullText,
+      createdAt: new Date().toISOString(),
+      seen: Boolean(Number(item.mail_read)),
+      otpCode: extractOtpCode(subject, fullText),
+    });
+  }
+  return messages;
 }
 
-export async function destroyMailbox(mailbox: MailTmMailbox | null): Promise<{
-  deletedRemote: boolean;
-}> {
+export async function destroyMailbox(mailbox: MailTmMailbox | null): Promise<{ deletedRemote: boolean }> {
   let deletedRemote = false;
-  if (mailbox?.id && mailbox?.token) {
+  if (mailbox && mailbox.token && mailbox.address) {
     try {
-      const res = await fetchJsonWithTimeout(
-        `${MAIL_TM_BASE}/accounts/${mailbox.id}`,
-        {
-          method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${mailbox.token}`,
-            Accept: 'application/json',
-          },
-        },
-        8000
-      );
-      deletedRemote = res.status === 204 || res.status === 200 || res.status === 404;
+      await fetchApi(`f=forget_me&email_addr=${encodeURIComponent(mailbox.address)}&sid_token=${encodeURIComponent(mailbox.token)}`);
+      deletedRemote = true;
     } catch {
       deletedRemote = false;
     }
