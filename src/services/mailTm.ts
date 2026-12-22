@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 
-export const MAIL_TM_BASE = 'https://api.mail.tm';
+export const MAIL_TM_BASE = 'https://api.mail.gw';
 const MAILBOX_STORAGE_KEY = 'cleanid_mailtm_mailbox_v1';
 
 export interface MailTmMailbox {
