@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 
-export const MAIL_TM_BASE = 'https://guerrillamail.com';
+export const MAIL_TM_BASE = 'https://guerrillamail.com/ajax.php';
 const MAILBOX_STORAGE_KEY = 'cleanid_mailtm_mailbox_v1';
 
 export interface MailTmMailbox {
