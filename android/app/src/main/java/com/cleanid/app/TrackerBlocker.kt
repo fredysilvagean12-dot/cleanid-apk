@@ -1,4 +1,4 @@
-package com.cleanid.privacy
+package com.cleanid.app
 
 import android.net.Uri
 

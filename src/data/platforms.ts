@@ -119,10 +119,30 @@ export const PLATFORM_PRESETS: Record<PlatformId, PlatformPreset> = {
   },
 };
 
+export const MOBILE_USER_AGENT_POOL: string[] = [
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36',
+  'Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.107 Mobile Safari/537.36',
+  'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0',
+  'Mozilla/5.0 (Linux; Android 13; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.6668.100 Mobile Safari/537.36',
+  'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 EdgA/131.0.2903.87',
+  'Mozilla/5.0 (Linux; Android 14; OnePlus 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.6834.79 Mobile Safari/537.36',
+];
+
+export function pickRandomMobileUserAgent(): string {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return MOBILE_USER_AGENT_POOL[arr[0] % MOBILE_USER_AGENT_POOL.length];
+}
+
 export const USER_AGENT_PRESETS: Record<
   UserAgentPreset,
   { label: string; short: string; value: string }
 > = {
+  random: {
+    label: 'Rotación aleatoria móvil',
+    short: 'Aleatoria',
+    value: '',
+  },
   chrome: {
     label: 'Chrome Android (Estándar)',
     short: 'Chrome',

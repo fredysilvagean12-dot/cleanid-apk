@@ -2,34 +2,40 @@ import React from 'react';
 import type { TabId } from '../types';
 import {
   ShieldCheck,
+  Mail,
   Layers,
   ListChecks,
-  Activity,
   SlidersHorizontal,
 } from 'lucide-react';
 
 interface BottomNavProps {
   activeTab: TabId;
   onChange: (tab: TabId) => void;
-  profilesCount: number;
+  hasOtp: boolean;
+  unreadCount: number;
 }
 
-const NAV_ITEMS: { id: TabId; label: string; icon: React.FC<{ className?: string }> }[] = [
+const NAV_ITEMS: {
+  id: TabId;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+}[] = [
   { id: 'shield', label: 'Escudo', icon: ShieldCheck },
+  { id: 'mail', label: 'Correo', icon: Mail },
   { id: 'profiles', label: 'Perfiles', icon: Layers },
   { id: 'wizard', label: 'Guía', icon: ListChecks },
-  { id: 'audit', label: 'Auditoría', icon: Activity },
   { id: 'settings', label: 'Ajustes', icon: SlidersHorizontal },
 ];
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onChange,
-  profilesCount,
+  hasOtp,
+  unreadCount,
 }) => {
   return (
     <nav
-      className="shrink-0 border-t border-slate-800/80 bg-[#080D16]/95 backdrop-blur-md"
+      className="shrink-0 border-t border-slate-800/80 bg-[#0B0F14]/96 backdrop-blur-md"
       aria-label="Navegación principal"
     >
       <div className="grid grid-cols-5 px-1 py-1.5">
@@ -49,16 +55,22 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               <span
                 className={`flex h-7 w-11 items-center justify-center rounded-full transition-all ${
                   isActive
-                    ? 'bg-emerald-500/15 ring-1 ring-emerald-500/35'
+                    ? 'bg-emerald-500/18 ring-1 ring-emerald-500/40'
                     : 'bg-transparent'
                 }`}
               >
                 <Icon className="h-[18px] w-[18px]" />
               </span>
               <span className="tracking-tight">{label}</span>
-              {id === 'profiles' && profilesCount > 0 && (
-                <span className="absolute right-2.5 top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-cyan-500/20 px-1 text-[9px] font-semibold text-cyan-300 ring-1 ring-cyan-500/30">
-                  {profilesCount}
+              {id === 'mail' && (hasOtp || unreadCount > 0) && (
+                <span
+                  className={`absolute right-2.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold ${
+                    hasOtp
+                      ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/60'
+                      : 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-500/40'
+                  }`}
+                >
+                  {hasOtp ? 'OTP' : unreadCount}
                 </span>
               )}
             </button>

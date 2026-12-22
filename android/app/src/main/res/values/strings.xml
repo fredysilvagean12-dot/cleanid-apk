@@ -3,6 +3,6 @@
     <string name="app_name">CleanID</string>
     <string name="title_activity_main">CleanID</string>
     <string name="title_clean_session">CleanID Contenedor</string>
-    <string name="package_name">com.cleanid.privacy</string>
-    <string name="custom_url_scheme">com.cleanid.privacy</string>
+    <string name="package_name">com.cleanid.app</string>
+    <string name="custom_url_scheme">com.cleanid.app</string>
 </resources>

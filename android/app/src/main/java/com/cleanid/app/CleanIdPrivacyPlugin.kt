@@ -1,4 +1,4 @@
-package com.cleanid.privacy
+package com.cleanid.app
 
 import android.content.Context
 import android.content.Intent
@@ -95,6 +95,10 @@ class CleanIdPrivacyPlugin : Plugin() {
         val shieldLevel = call.getString("shieldLevel") ?: "balanced"
         val enableJavascript = call.getBoolean("enableJavascript", true) ?: true
         val ephemeral = call.getBoolean("ephemeral", true) ?: true
+        val cleanBeforeLaunch = call.getBoolean("cleanBeforeLaunch", true) ?: true
+        val mailAddress = call.getString("mailAddress") ?: ""
+        val mailToken = call.getString("mailToken") ?: ""
+        val latestOtp = call.getString("latestOtp") ?: ""
 
         val customArr = call.getArray("customBlockedDomains", JSArray())
         val customDomains = arrayListOf<String>()
@@ -105,9 +109,12 @@ class CleanIdPrivacyPlugin : Plugin() {
             }
         }
 
-        // Flush any pending ephemeral wipe directories before launching
+        // Flush pending ephemeral wipe directories and optionally wipe target profile before launch
         SessionStorageManager.flushPendingWipes(context)
         val suffix = SessionStorageManager.sanitizeSuffix(profileId)
+        if (cleanBeforeLaunch) {
+            SessionStorageManager.wipeSuffixFiles(context, suffix)
+        }
 
         val intent = Intent(context, CleanSessionActivity::class.java).apply {
             putExtra(CleanSessionActivity.EXTRA_URL, url)
@@ -123,6 +130,10 @@ class CleanIdPrivacyPlugin : Plugin() {
             putExtra(CleanSessionActivity.EXTRA_STRICT_SHIELD, shieldLevel == "strict")
             putExtra(CleanSessionActivity.EXTRA_ENABLE_JS, enableJavascript)
             putExtra(CleanSessionActivity.EXTRA_EPHEMERAL, ephemeral)
+            putExtra(CleanSessionActivity.EXTRA_CLEAN_BEFORE_LAUNCH, cleanBeforeLaunch)
+            putExtra(CleanSessionActivity.EXTRA_MAIL_ADDRESS, mailAddress)
+            putExtra(CleanSessionActivity.EXTRA_MAIL_TOKEN, mailToken)
+            putExtra(CleanSessionActivity.EXTRA_LATEST_OTP, latestOtp)
             putStringArrayListExtra(CleanSessionActivity.EXTRA_CUSTOM_DOMAINS, customDomains)
         }
 

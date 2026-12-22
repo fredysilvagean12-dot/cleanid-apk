@@ -1,13 +1,13 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.cleanid.privacy',
+  appId: 'com.cleanid.app',
   appName: 'CleanID',
   webDir: 'dist',
   bundledWebRuntime: false,
-  backgroundColor: '#080D16',
+  backgroundColor: '#0B0F14',
   android: {
-    backgroundColor: '#080D16',
+    backgroundColor: '#0B0F14',
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: false,
@@ -16,7 +16,7 @@ const config: CapacitorConfig = {
     StatusBar: {
       overlaysWebView: false,
       style: 'DARK',
-      backgroundColor: '#080D16',
+      backgroundColor: '#0B0F14',
     },
   },
 };

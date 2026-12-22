@@ -1,7 +1,10 @@
-package com.cleanid.privacy
+package com.cleanid.app
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -38,8 +41,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.regex.Pattern
+import org.json.JSONObject
 
 /**
  * Isolated WebView browser running in its own Android process (:cleanid_browser).
@@ -67,6 +74,10 @@ class CleanSessionActivity : AppCompatActivity() {
         const val EXTRA_STRICT_SHIELD = "extra_strict_shield"
         const val EXTRA_ENABLE_JS = "extra_enable_js"
         const val EXTRA_EPHEMERAL = "extra_ephemeral"
+        const val EXTRA_CLEAN_BEFORE_LAUNCH = "extra_clean_before_launch"
+        const val EXTRA_MAIL_ADDRESS = "extra_mail_address"
+        const val EXTRA_MAIL_TOKEN = "extra_mail_token"
+        const val EXTRA_LATEST_OTP = "extra_latest_otp"
         const val EXTRA_CUSTOM_DOMAINS = "extra_custom_domains"
 
         private var dataDirInitializedSuffix: String? = null
@@ -90,6 +101,10 @@ class CleanSessionActivity : AppCompatActivity() {
     private var strictShield: Boolean = false
     private var enableJs: Boolean = true
     private var ephemeral: Boolean = true
+    private var cleanBeforeLaunch: Boolean = true
+    private var mailAddress: String = ""
+    private var mailToken: String = ""
+    private var latestOtp: String = ""
     private var customDomains: Set<String> = emptySet()
 
     @Volatile
@@ -114,6 +129,10 @@ class CleanSessionActivity : AppCompatActivity() {
         strictShield = intent.getBooleanExtra(EXTRA_STRICT_SHIELD, false)
         enableJs = intent.getBooleanExtra(EXTRA_ENABLE_JS, true)
         ephemeral = intent.getBooleanExtra(EXTRA_EPHEMERAL, true)
+        cleanBeforeLaunch = intent.getBooleanExtra(EXTRA_CLEAN_BEFORE_LAUNCH, true)
+        mailAddress = intent.getStringExtra(EXTRA_MAIL_ADDRESS) ?: ""
+        mailToken = intent.getStringExtra(EXTRA_MAIL_TOKEN) ?: ""
+        latestOtp = intent.getStringExtra(EXTRA_LATEST_OTP) ?: ""
         val extraCustom = intent.getStringArrayListExtra(EXTRA_CUSTOM_DOMAINS) ?: arrayListOf()
         customDomains = extraCustom.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
 
@@ -131,8 +150,8 @@ class CleanSessionActivity : AppCompatActivity() {
 
         // Keep status bar and navigation bar ALWAYS visible with dark theme contrast
         WindowCompat.setDecorFitsSystemWindows(window, true)
-        window.statusBarColor = Color.parseColor("#080D16")
-        window.navigationBarColor = Color.parseColor("#080D16")
+        window.statusBarColor = Color.parseColor("#0B0F14")
+        window.navigationBarColor = Color.parseColor("#0B0F14")
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.isAppearanceLightStatusBars = false
         controller.isAppearanceLightNavigationBars = false
@@ -152,6 +171,11 @@ class CleanSessionActivity : AppCompatActivity() {
         }
 
         configureWebView()
+
+        // Deep pre-launch purge before loading the new identity session
+        if (cleanBeforeLaunch) {
+            clearLiveWebSession()
+        }
 
         val initialRaw = intent.getStringExtra(EXTRA_URL) ?: "https://duckduckgo.com/"
         val initialSanitized = sanitizeIfEnabled(initialRaw)
@@ -180,7 +204,7 @@ class CleanSessionActivity : AppCompatActivity() {
     private fun buildLayout(): LinearLayout {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#080D16"))
+            setBackgroundColor(Color.parseColor("#0B0F14"))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -299,6 +323,61 @@ class CleanSessionActivity : AppCompatActivity() {
         infoStrip.addView(reloadText)
 
         root.addView(infoStrip)
+
+        // Floating quick-access Identity Bar (Copiar correo virgen / Ver OTP)
+        val quickBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#0F1720"))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+        }
+
+        val copyMailBtn = TextView(this).apply {
+            text = if (mailAddress.isNotEmpty()) "📧 Copiar correo" else "📧 Sin buzón Mail.tm"
+            setTextColor(Color.parseColor(if (mailAddress.isNotEmpty()) "#67E8F9" else "#64748B"))
+            setTypeface(typeface, Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            gravity = Gravity.CENTER
+            background = roundedBg("#0C1E26", if (mailAddress.isNotEmpty()) "#06B6D4" else "#334155", 9)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply {
+                marginEnd = dp(5)
+            }
+            setOnClickListener {
+                if (mailAddress.isEmpty()) {
+                    Toast.makeText(
+                        this@CleanSessionActivity,
+                        "Genera primero un Correo Virgen en la pestaña Correo.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    copyTextToClipboard("CleanID Correo", mailAddress)
+                    Toast.makeText(
+                        this@CleanSessionActivity,
+                        "Correo copiado: $mailAddress",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        quickBar.addView(copyMailBtn)
+
+        val otpBtn = TextView(this).apply {
+            text = if (latestOtp.isNotEmpty()) "🔑 OTP: $latestOtp" else "🔑 Ver código OTP"
+            setTextColor(Color.parseColor(if (mailToken.isNotEmpty() || latestOtp.isNotEmpty()) "#34D399" else "#64748B"))
+            setTypeface(typeface, Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            gravity = Gravity.CENTER
+            background = roundedBg("#0B261E", if (mailToken.isNotEmpty() || latestOtp.isNotEmpty()) "#10B981" else "#334155", 9)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply {
+                marginStart = dp(5)
+            }
+            setOnClickListener { fetchAndShowOtpDialog(this) }
+        }
+        quickBar.addView(otpBtn)
+
+        root.addView(quickBar)
 
         // Progress bar
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -689,6 +768,137 @@ class CleanSessionActivity : AppCompatActivity() {
         )
         Toast.makeText(this, "Sesión purgada.", Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    private fun copyTextToClipboard(label: String, value: String) {
+        try {
+            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cb.setPrimaryClip(ClipData.newPlainText(label, value))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun extractOtpFromText(subject: String, body: String): String? {
+        val combined = "$subject $body".replace(Regex("\\s+"), " ")
+        val patterns = listOf(
+            Pattern.compile("(?:c[oó]digo|code|otp|pin|token|clave|verification|verificaci[oó]n|confirmaci[oó]n|passcode)\\D{0,28}\\b(\\d{4,8})\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\b(\\d{4,8})\\b\\D{0,24}(?:is your|es tu|code|c[oó]digo|otp|to verify|para verificar)", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\b(\\d{4,8})\\b")
+        )
+        for ((idx, p) in patterns.withIndex()) {
+            val m = p.matcher(combined)
+            while (m.find()) {
+                val candidate = m.group(1) ?: continue
+                if (idx == 2 && candidate.length == 4) {
+                    val year = candidate.toIntOrNull() ?: 0
+                    if (year in 1990..2035) continue
+                }
+                return candidate
+            }
+        }
+        return null
+    }
+
+    private fun fetchAndShowOtpDialog(otpButton: TextView) {
+        if (mailToken.isEmpty()) {
+            if (latestOtp.isNotEmpty()) {
+                showOtpResultDialog(latestOtp, mailAddress)
+            } else {
+                Toast.makeText(
+                    this,
+                    "No hay buzón Mail.tm activo. Genera uno en la pestaña Correo.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return
+        }
+
+        Toast.makeText(this, "Consultando bandeja Mail.tm…", Toast.LENGTH_SHORT).show()
+        Thread {
+            var foundOtp: String? = latestOtp.ifEmpty { null }
+            var foundSubject = ""
+            var errorMsg: String? = null
+            try {
+                val listConn = (URL("https://api.mail.tm/messages?page=1").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Authorization", "Bearer $mailToken")
+                    setRequestProperty("Accept", "application/json")
+                }
+                if (listConn.responseCode == 200) {
+                    val raw = listConn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(raw)
+                    val arr = json.optJSONArray("hydra:member")
+                    if (arr != null && arr.length() > 0) {
+                        val limit = minOf(arr.length(), 5)
+                        for (i in 0 until limit) {
+                            val item = arr.getJSONObject(i)
+                            val msgId = item.optString("id", "")
+                            val subject = item.optString("subject", "")
+                            var body = item.optString("intro", "")
+                            if (msgId.isNotEmpty()) {
+                                try {
+                                    val detailConn = (URL("https://api.mail.tm/messages/$msgId").openConnection() as HttpURLConnection).apply {
+                                        requestMethod = "GET"
+                                        connectTimeout = 7000
+                                        readTimeout = 7000
+                                        setRequestProperty("Authorization", "Bearer $mailToken")
+                                        setRequestProperty("Accept", "application/json")
+                                    }
+                                    if (detailConn.responseCode == 200) {
+                                        val dRaw = detailConn.inputStream.bufferedReader().use { it.readText() }
+                                        val dJson = JSONObject(dRaw)
+                                        val txt = dJson.optString("text", "")
+                                        if (txt.isNotBlank()) body = txt
+                                    }
+                                    detailConn.disconnect()
+                                } catch (_: Exception) {
+                                }
+                            }
+                            val code = extractOtpFromText(subject, body)
+                            if (code != null) {
+                                foundOtp = code
+                                foundSubject = subject
+                                break
+                            }
+                        }
+                    }
+                } else {
+                    errorMsg = "Mail.tm respondió HTTP ${listConn.responseCode}"
+                }
+                listConn.disconnect()
+            } catch (e: Exception) {
+                errorMsg = "Sin conexión al consultar Mail.tm."
+            }
+
+            runOnUiThread {
+                if (!foundOtp.isNullOrEmpty()) {
+                    latestOtp = foundOtp!!
+                    otpButton.text = "🔑 OTP: $latestOtp"
+                    showOtpResultDialog(latestOtp, foundSubject.ifEmpty { mailAddress })
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle("Bandeja Mail.tm")
+                        .setMessage(errorMsg ?: "Aún no llega ningún código OTP a:\n$mailAddress\n\nIntenta de nuevo en unos segundos.")
+                        .setPositiveButton("Reintentar") { _, _ -> fetchAndShowOtpDialog(otpButton) }
+                        .setNegativeButton("Cerrar", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun showOtpResultDialog(code: String, subtitle: String) {
+        AlertDialog.Builder(this)
+            .setTitle("🔑 Código OTP Detectado")
+            .setMessage("$code\n\n$subtitle")
+            .setPositiveButton("Copiar código") { _, _ ->
+                copyTextToClipboard("CleanID OTP", code)
+                Toast.makeText(this, "Código $code copiado.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
     }
 
     private fun confirmOrFinish() {

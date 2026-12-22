@@ -8,8 +8,12 @@ import type {
   NativeEnvironmentStatus,
   NativeSessionStats,
 } from '../types';
-import { USER_AGENT_PRESETS } from '../data/platforms';
+import {
+  USER_AGENT_PRESETS,
+  pickRandomMobileUserAgent,
+} from '../data/platforms';
 import { sanitizeUrl } from '../utils/urlSanitizer';
+import type { MailTmMailbox } from './mailTm';
 
 export interface LaunchBrowserOptions {
   url: string;
@@ -27,6 +31,10 @@ export interface LaunchBrowserOptions {
   enableJavascript: boolean;
   ephemeral: boolean;
   customBlockedDomains: string[];
+  cleanBeforeLaunch: boolean;
+  mailAddress: string;
+  mailToken: string;
+  latestOtp: string;
 }
 
 export interface WipeResult {
@@ -63,10 +71,10 @@ export async function configureNativeBars(): Promise<void> {
   if (!isNativeAndroid()) return;
   try {
     await StatusBar.setOverlaysWebView({ overlay: false });
-    await StatusBar.setBackgroundColor({ color: '#080D16' });
+    await StatusBar.setBackgroundColor({ color: '#0B0F14' });
     await StatusBar.setStyle({ style: Style.Dark });
   } catch {
-    // Native MainActivity already configures visible status/nav bars + WindowInsets
+    // Native MainActivity already enforces visible bars + WindowInsets
   }
 }
 
@@ -118,7 +126,7 @@ export async function getEnvironmentStatus(): Promise<NativeEnvironmentStatus> {
     try {
       return await CleanIdPrivacy.getEnvironmentStatus();
     } catch {
-      // Fallback below if plugin unavailable
+      // Fallback below
     }
   }
   return {
@@ -152,13 +160,21 @@ export async function getNativeSessionStats(): Promise<NativeSessionStats | null
 
 export async function launchProfileContainer(
   profile: ContainerProfile,
-  customBlockedDomains: string[]
-): Promise<{ ok: boolean; message: string; cleanUrl: string }> {
+  customBlockedDomains: string[],
+  options?: {
+    mailbox?: MailTmMailbox | null;
+    latestOtp?: string | null;
+    cleanBeforeLaunch?: boolean;
+  }
+): Promise<{ ok: boolean; message: string; cleanUrl: string; userAgent: string }> {
   const sanitized = profile.settings.stripUrlParams
     ? sanitizeUrl(profile.url)
     : { cleanUrl: profile.url, removedParams: [], valid: true };
   const targetUrl = sanitized.cleanUrl || profile.url;
-  const uaPreset = USER_AGENT_PRESETS[profile.settings.userAgentPreset];
+  const userAgent =
+    profile.settings.userAgentPreset === 'random'
+      ? pickRandomMobileUserAgent()
+      : USER_AGENT_PRESETS[profile.settings.userAgentPreset]?.value ?? '';
 
   if (isNativeAndroid()) {
     try {
@@ -167,7 +183,7 @@ export async function launchProfileContainer(
         profileId: profile.id,
         profileName: profile.name,
         platform: profile.platform,
-        userAgent: uaPreset?.value ?? '',
+        userAgent,
         blockTrackers: profile.settings.blockTrackers,
         blockThirdPartyCookies: profile.settings.blockThirdPartyCookies,
         stripUrlParams: profile.settings.stripUrlParams,
@@ -178,11 +194,16 @@ export async function launchProfileContainer(
         enableJavascript: profile.settings.enableJavascript,
         ephemeral: profile.mode === 'ephemeral',
         customBlockedDomains,
+        cleanBeforeLaunch: options?.cleanBeforeLaunch ?? profile.mode === 'ephemeral',
+        mailAddress: options?.mailbox?.address ?? '',
+        mailToken: options?.mailbox?.token ?? '',
+        latestOtp: options?.latestOtp ?? '',
       });
       return {
         ok: res.launched,
-        message: `Contenedor "${res.sessionSuffix}" iniciado en proceso aislado.`,
+        message: `Contenedor "${res.sessionSuffix}" iniciado con UA rotado y limpieza previa.`,
         cleanUrl: targetUrl,
+        userAgent,
       };
     } catch (err) {
       return {
@@ -192,6 +213,7 @@ export async function launchProfileContainer(
             ? err.message
             : 'No se pudo iniciar el contenedor aislado.',
         cleanUrl: targetUrl,
+        userAgent,
       };
     }
   }
@@ -199,8 +221,9 @@ export async function launchProfileContainer(
   return {
     ok: true,
     message:
-      'Modo vista previa web: instala el APK en Android para abrir el contenedor WebView aislado nativo.',
+      'Modo vista previa web: instala el APK en Android para abrir el WebView aislado nativo.',
     cleanUrl: targetUrl,
+    userAgent,
   };
 }
 
@@ -224,7 +247,7 @@ export async function wipeProfileStorage(
     success: true,
     bytesFreed: 0,
     itemsWiped: 1,
-    message: 'Simulación web: sesión local del perfil marcada como limpia.',
+    message: 'Simulación web: almacenamiento del perfil marcado como limpio.',
   };
 }
 
@@ -246,7 +269,7 @@ export async function wipeAllStorage(): Promise<WipeResult> {
     success: true,
     bytesFreed: 0,
     itemsWiped: 1,
-    message: 'Simulación web: contadores y registros locales purgados.',
+    message: 'Simulación web: cookies, caché y registros locales purgados.',
   };
 }
 

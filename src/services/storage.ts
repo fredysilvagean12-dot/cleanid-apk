@@ -15,7 +15,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalDefaults = {
   sendDntGpc: true,
   disableGeolocation: true,
   reduceWebRtc: true,
-  userAgentPreset: 'chrome',
+  userAgentPreset: 'random',
   autoWipeOnClose: true,
   customBlockedDomains: [],
 };

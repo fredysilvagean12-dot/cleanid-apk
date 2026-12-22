@@ -25,13 +25,26 @@ import {
   wipeAllStorage,
   wipeProfileStorage,
 } from './services/cleanIdBridge';
+import {
+  type MailTmMailbox,
+  type MailTmMessage,
+  createVirginMailbox,
+  destroyMailbox,
+  fetchInboxMessages,
+  loadMailbox,
+} from './services/mailTm';
+import {
+  type IpCheckResult,
+  evaluateIpTrafficLight,
+  savePreviousIp,
+} from './services/ipCheck';
 import { generateEventId, generateProfileId } from './utils/generators';
 import { PLATFORM_PRESETS } from './data/platforms';
 import { BottomNav } from './components/BottomNav';
 import { DashboardView } from './views/DashboardView';
+import { MailView } from './views/MailView';
 import { ProfilesView } from './views/ProfilesView';
 import { WizardView } from './views/WizardView';
-import { AuditView } from './views/AuditView';
 import { SettingsView } from './views/SettingsView';
 import { ImpactStyle } from '@capacitor/haptics';
 
@@ -63,6 +76,16 @@ const EMPTY_NATIVE_STATS: NativeSessionStats = {
   blockedDomainsSample: [],
 };
 
+const INITIAL_IP: IpCheckResult = {
+  status: 'loading',
+  currentIp: null,
+  previousIp: null,
+  checkedAt: 0,
+  message: 'Consultando IP pública actual…',
+};
+
+const REFRESH_INTERVAL_SEC = 8;
+
 export function App() {
   const [state, setState] = useState<AppState>(() => createInitialState());
   const [loaded, setLoaded] = useState(false);
@@ -74,11 +97,49 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
+  // Module 1: Mail.tm Virgin Mailbox
+  const [mailbox, setMailbox] = useState<MailTmMailbox | null>(null);
+  const [messages, setMessages] = useState<MailTmMessage[]>([]);
+  const [isCreatingMail, setIsCreatingMail] = useState(false);
+  const [isRefreshingMail, setIsRefreshingMail] = useState(false);
+  const [isDestroying, setIsDestroying] = useState(false);
+  const [mailError, setMailError] = useState<string | null>(null);
+  const [secondsToRefresh, setSecondsToRefresh] = useState(REFRESH_INTERVAL_SEC);
+  const lastAnnouncedOtpRef = useRef<string | null>(null);
+
+  // Module 2: IP Anti-Tracking Traffic Light
+  const [ipResult, setIpResult] = useState<IpCheckResult>(INITIAL_IP);
+
+  const latestOtp = useMemo(() => {
+    for (const m of messages) {
+      if (m.otpCode) return m.otpCode;
+    }
+    return null;
+  }, [messages]);
+
+  const unreadCount = useMemo(
+    () => messages.filter((m) => !m.seen).length,
+    [messages]
+  );
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3400);
   }, []);
+
+  const appendEvent = useCallback(
+    (event: Omit<AuditEvent, 'id' | 'timestamp'>) => {
+      setState((prev) => ({
+        ...prev,
+        localEvents: [
+          { ...event, id: generateEventId(), timestamp: Date.now() },
+          ...prev.localEvents,
+        ].slice(0, 80),
+      }));
+    },
+    []
+  );
 
   const refreshNativeData = useCallback(async () => {
     const [nextEnv, nextStats] = await Promise.all([
@@ -89,39 +150,153 @@ export function App() {
     if (nextStats) setNativeStats(nextStats);
   }, []);
 
+  const refreshIp = useCallback(async () => {
+    setIpResult((prev) => ({ ...prev, status: 'loading' }));
+    const res = await evaluateIpTrafficLight();
+    setIpResult(res);
+  }, []);
+
+  const refreshInbox = useCallback(
+    async (targetMailbox?: MailTmMailbox | null) => {
+      const box = targetMailbox ?? mailbox;
+      if (!box) return;
+      setIsRefreshingMail(true);
+      setMailError(null);
+      try {
+        const list = await fetchInboxMessages(box);
+        setMessages(list);
+        const firstOtp = list.find((m) => m.otpCode)?.otpCode ?? null;
+        if (firstOtp && firstOtp !== lastAnnouncedOtpRef.current) {
+          lastAnnouncedOtpRef.current = firstOtp;
+          void triggerHaptic(ImpactStyle.Heavy);
+          showToast(`Nuevo código OTP detectado: ${firstOtp}`);
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message === 'MAILBOX_EXPIRED') {
+          setMailError(
+            'El buzón anterior expiró en Mail.tm. Destruye y genera uno nuevo.'
+          );
+        } else {
+          setMailError(
+            'No se pudo actualizar la bandeja. Reintentando automáticamente.'
+          );
+        }
+      } finally {
+        setIsRefreshingMail(false);
+        setSecondsToRefresh(REFRESH_INTERVAL_SEC);
+      }
+    },
+    [mailbox, showToast]
+  );
+
+  const handleCreateMailbox = useCallback(async () => {
+    setIsCreatingMail(true);
+    setMailError(null);
+    void triggerHaptic(ImpactStyle.Medium);
+    try {
+      const created = await createVirginMailbox();
+      setMailbox(created);
+      setMessages([]);
+      lastAnnouncedOtpRef.current = null;
+      setSecondsToRefresh(REFRESH_INTERVAL_SEC);
+      appendEvent({
+        type: 'mailbox_created',
+        title: 'Correo virgen generado',
+        detail: created.address,
+      });
+      showToast('Correo virgen listo para usar.');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Error al conectar con Mail.tm.';
+      setMailError(msg);
+      showToast(msg);
+    } finally {
+      setIsCreatingMail(false);
+    }
+  }, [appendEvent, showToast]);
+
+  const handleDestroyAndReset = useCallback(async () => {
+    setIsDestroying(true);
+    void triggerHaptic(ImpactStyle.Heavy);
+    try {
+      // Save current IP so the traffic light immediately warns if unchanged
+      if (ipResult.currentIp) {
+        await savePreviousIp(ipResult.currentIp);
+      }
+      const oldAddr = mailbox?.address ?? 'sin buzón';
+      const del = await destroyMailbox(mailbox);
+      setMailbox(null);
+      setMessages([]);
+      lastAnnouncedOtpRef.current = null;
+      setMailError(null);
+
+      // Deep native storage wipe
+      await wipeAllStorage();
+
+      appendEvent({
+        type: 'identity_destroyed',
+        title: 'Identidad destruida y purgada',
+        detail: `${oldAddr} (${del.deletedRemote ? 'eliminado en Mail.tm' : 'limpiado local'})`,
+      });
+
+      await Promise.all([refreshNativeData(), refreshIp()]);
+      showToast('Identidad destruida. Purga total completada.');
+    } finally {
+      setIsDestroying(false);
+    }
+  }, [ipResult.currentIp, mailbox, appendEvent, refreshNativeData, refreshIp, showToast]);
+
+  // Initial load
   useEffect(() => {
     void configureNativeBars();
     void loadAppState().then((saved) => {
       setState(saved);
       setLoaded(true);
     });
+    void loadMailbox().then((savedBox) => {
+      if (savedBox) {
+        setMailbox(savedBox);
+        void refreshInbox(savedBox);
+      }
+    });
     void refreshNativeData();
+    void refreshIp();
     const unsubscribe = onAppResume(() => {
       void refreshNativeData();
+      void refreshIp();
     });
     return () => {
       unsubscribe();
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
     };
-  }, [refreshNativeData]);
+  }, []);
 
+  // Save app state on changes
   useEffect(() => {
     if (!loaded) return;
     void saveAppState(state);
   }, [state, loaded]);
 
-  const appendEvent = useCallback((event: Omit<AuditEvent, 'id' | 'timestamp'>) => {
-    setState((prev) => ({
-      ...prev,
-      localEvents: [
-        { ...event, id: generateEventId(), timestamp: Date.now() },
-        ...prev.localEvents,
-      ].slice(0, 80),
-    }));
-  }, []);
+  // 8-second real-time Mail.tm inbox auto-refresh
+  useEffect(() => {
+    if (!mailbox) {
+      setSecondsToRefresh(REFRESH_INTERVAL_SEC);
+      return;
+    }
+    const tick = window.setInterval(() => {
+      setSecondsToRefresh((prev) => {
+        if (prev <= 1) {
+          void refreshInbox(mailbox);
+          return REFRESH_INTERVAL_SEC;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [mailbox, refreshInbox]);
 
   const handleLaunchProfile = useCallback(
-    async (profile?: ContainerProfile) => {
+    async (profile?: ContainerProfile, cleanBeforeLaunch = true) => {
       void triggerHaptic(ImpactStyle.Medium);
       const targetProfile: ContainerProfile = profile ?? {
         id: generateProfileId('ef'),
@@ -129,7 +304,7 @@ export function App() {
         platform: 'custom',
         url: 'https://duckduckgo.com/',
         mode: 'ephemeral',
-        aliasNote: '',
+        aliasNote: mailbox?.address ?? '',
         usernameNote: '',
         createdAt: Date.now(),
         sessionsCount: 0,
@@ -149,7 +324,12 @@ export function App() {
 
       const res = await launchProfileContainer(
         targetProfile,
-        state.defaults.customBlockedDomains
+        state.defaults.customBlockedDomains,
+        {
+          mailbox,
+          latestOtp,
+          cleanBeforeLaunch,
+        }
       );
 
       setState((prev) => ({
@@ -179,7 +359,43 @@ export function App() {
       showToast(res.message);
       void refreshNativeData();
     },
-    [state.defaults, showToast, refreshNativeData]
+    [state.defaults, mailbox, latestOtp, showToast, refreshNativeData]
+  );
+
+  const handleQuickLaunchPlatform = useCallback(
+    async (platform: PlatformId) => {
+      const existing = state.profiles.find((p) => p.platform === platform);
+      if (existing) {
+        await handleLaunchProfile(existing, true);
+        return;
+      }
+      const preset = PLATFORM_PRESETS[platform];
+      const tempProfile: ContainerProfile = {
+        id: generateProfileId(platform.slice(0, 2)),
+        name: `${preset.name} Limpio`,
+        platform,
+        url: preset.signupUrl,
+        mode: 'ephemeral',
+        aliasNote: mailbox?.address ?? '',
+        usernameNote: '',
+        createdAt: Date.now(),
+        sessionsCount: 0,
+        checklistDoneIds: [],
+        settings: {
+          blockTrackers: state.defaults.blockTrackers,
+          blockThirdPartyCookies: state.defaults.blockThirdPartyCookies,
+          stripUrlParams: state.defaults.stripUrlParams,
+          sendDntGpc: state.defaults.sendDntGpc,
+          disableGeolocation: state.defaults.disableGeolocation,
+          reduceWebRtc: state.defaults.reduceWebRtc,
+          shieldLevel: state.defaults.shieldLevel,
+          userAgentPreset: 'random',
+          enableJavascript: true,
+        },
+      };
+      await handleLaunchProfile(tempProfile, true);
+    },
+    [state.profiles, state.defaults, mailbox, handleLaunchProfile]
   );
 
   const handleLaunchCustomUrl = useCallback(
@@ -190,7 +406,7 @@ export function App() {
         platform,
         url,
         mode: 'ephemeral',
-        aliasNote: '',
+        aliasNote: mailbox?.address ?? '',
         usernameNote: '',
         createdAt: Date.now(),
         sessionsCount: 0,
@@ -203,13 +419,13 @@ export function App() {
           disableGeolocation: state.defaults.disableGeolocation,
           reduceWebRtc: state.defaults.reduceWebRtc,
           shieldLevel: state.defaults.shieldLevel,
-          userAgentPreset: state.defaults.userAgentPreset,
+          userAgentPreset: 'random',
           enableJavascript: true,
         },
       };
-      await handleLaunchProfile(tempProfile);
+      await handleLaunchProfile(tempProfile, true);
     },
-    [state.defaults, handleLaunchProfile]
+    [state.defaults, mailbox, handleLaunchProfile]
   );
 
   const handleWipeProfile = useCallback(
@@ -366,8 +582,7 @@ export function App() {
   const combinedStats = useMemo<NativeSessionStats>(
     () => ({
       trackersBlocked: nativeStats.trackersBlocked,
-      paramsStripped:
-        nativeStats.paramsStripped + state.localParamsStripped,
+      paramsStripped: nativeStats.paramsStripped + state.localParamsStripped,
       bytesWiped: Math.max(nativeStats.bytesWiped, state.localBytesWiped),
       sessionsLaunched: Math.max(
         nativeStats.sessionsLaunched,
@@ -379,19 +594,6 @@ export function App() {
     [nativeStats, state]
   );
 
-  const combinedEvents = useMemo(() => {
-    const merged = [...nativeStats.recentEvents, ...state.localEvents];
-    const seen = new Set<string>();
-    return merged
-      .filter((e) => {
-        if (seen.has(e.id)) return false;
-        seen.add(e.id);
-        return true;
-      })
-      .sort((a, b) => b.timestamp - a.timestamp)
-      .slice(0, 60);
-  }, [nativeStats.recentEvents, state.localEvents]);
-
   return (
     <div className="safe-app-shell">
       <main className="scroll-container">
@@ -401,14 +603,33 @@ export function App() {
             env={env}
             stats={combinedStats}
             profiles={state.profiles}
-            onRefreshEnv={() => {
-              void refreshNativeData();
-              showToast('Estado actualizado.');
-            }}
-            onQuickLaunch={(p) => void handleLaunchProfile(p)}
-            onWipeAll={() => void handleWipeAll()}
+            ipResult={ipResult}
+            mailbox={mailbox}
+            latestOtp={latestOtp}
+            isCreatingMail={isCreatingMail}
+            isDestroying={isDestroying}
+            onRefreshIp={() => void refreshIp()}
+            onCreateMailbox={() => void handleCreateMailbox()}
+            onDestroyAndReset={() => void handleDestroyAndReset()}
+            onQuickLaunchPlatform={(plat) => void handleQuickLaunchPlatform(plat)}
             onNavigate={setActiveTab}
-            isWiping={isWiping}
+            onNotify={showToast}
+          />
+        )}
+        {activeTab === 'mail' && (
+          <MailView
+            mailbox={mailbox}
+            messages={messages}
+            latestOtp={latestOtp}
+            secondsToRefresh={secondsToRefresh}
+            isCreating={isCreatingMail}
+            isRefreshing={isRefreshingMail}
+            isDestroying={isDestroying}
+            mailError={mailError}
+            onCreateMailbox={() => void handleCreateMailbox()}
+            onRefreshInbox={() => void refreshInbox(mailbox)}
+            onDestroyAndReset={() => void handleDestroyAndReset()}
+            onNotify={showToast}
           />
         )}
         {activeTab === 'profiles' && (
@@ -418,7 +639,7 @@ export function App() {
             onAddProfile={handleAddProfile}
             onUpdateProfile={handleUpdateProfile}
             onDeleteProfile={handleDeleteProfile}
-            onLaunchProfile={(p) => void handleLaunchProfile(p)}
+            onLaunchProfile={(p) => void handleLaunchProfile(p, true)}
             onWipeProfile={(p) => void handleWipeProfile(p)}
             onNotify={showToast}
           />
@@ -431,18 +652,6 @@ export function App() {
             onRecordUrlClean={handleRecordUrlClean}
             onLaunchUrl={(u, plat) => void handleLaunchCustomUrl(u, plat)}
             onNotify={showToast}
-          />
-        )}
-        {activeTab === 'audit' && (
-          <AuditView
-            events={combinedEvents}
-            stats={combinedStats}
-            env={env}
-            onRefresh={() => void refreshNativeData()}
-            onClearLog={() => {
-              setState((prev) => ({ ...prev, localEvents: [] }));
-              showToast('Historial local limpiado.');
-            }}
           />
         )}
         {activeTab === 'settings' && (
@@ -460,7 +669,7 @@ export function App() {
       {toast && (
         <div
           role="status"
-          className="pointer-events-none fixed bottom-20 left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 rounded-xl border border-emerald-500/35 bg-[#0D1A2B]/95 px-3.5 py-2.5 text-center text-[12px] font-medium text-emerald-100 shadow-xl backdrop-blur-md"
+          className="pointer-events-none fixed bottom-20 left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 rounded-xl border border-emerald-500/40 bg-[#0D161E]/96 px-3.5 py-2.5 text-center text-[12px] font-medium text-emerald-100 shadow-xl backdrop-blur-md"
         >
           {toast}
         </div>
@@ -472,7 +681,8 @@ export function App() {
           void triggerHaptic(ImpactStyle.Light);
           setActiveTab(tab);
         }}
-        profilesCount={state.profiles.length}
+        hasOtp={Boolean(latestOtp)}
+        unreadCount={unreadCount}
       />
     </div>
   );

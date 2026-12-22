@@ -293,17 +293,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
         <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
           CleanID procesa el 100% de tus perfiles, bloqueos, registros y
-          generadores de forma local en tu dispositivo. Sin telemetría, sin
-          anuncios, sin cuentas obligatorias y sin servidores externos propios.
-          La única consulta externa opcional es el botón «Verificar IP» que
-          consulta directamente <span className="text-slate-300">api.ipify.org</span>.
+          generadores de forma local en tu dispositivo (costo S/ 0, sin
+          servidores propios). Las únicas llamadas externas son a{' '}
+          <span className="text-slate-300">api.mail.tm</span> (buzones vírgenes
+          temporales) y{' '}
+          <span className="text-slate-300">api.ipify.org</span> (verificación
+          local de cambio de IP).
         </p>
         <div className="mt-2.5 flex items-center justify-between border-t border-slate-800 pt-2.5 text-[10.5px] text-slate-500">
           <span className="inline-flex items-center gap-1">
             <Info className="h-3 w-3" />
             CleanID v1.0.0 · Capacitor + Kotlin
           </span>
-          <span>com.cleanid.privacy</span>
+          <span>com.cleanid.app</span>
         </div>
       </section>
     </div>

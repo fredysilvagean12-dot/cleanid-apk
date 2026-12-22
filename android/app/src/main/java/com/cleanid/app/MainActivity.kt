@@ -1,4 +1,4 @@
-package com.cleanid.privacy
+package com.cleanid.app
 
 import android.graphics.Color
 import android.os.Bundle
@@ -24,8 +24,8 @@ class MainActivity : BridgeActivity() {
 
         // Ensure system bars remain visible and styled for dark CleanID chrome
         WindowCompat.setDecorFitsSystemWindows(window, true)
-        window.statusBarColor = Color.parseColor("#080D16")
-        window.navigationBarColor = Color.parseColor("#080D16")
+        window.statusBarColor = Color.parseColor("#0B0F14")
+        window.navigationBarColor = Color.parseColor("#0B0F14")
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.isAppearanceLightStatusBars = false
         insetsController.isAppearanceLightNavigationBars = false
@@ -33,7 +33,7 @@ class MainActivity : BridgeActivity() {
         // Apply strict WindowInsets padding on root content view (API 35/36 safe)
         val contentRoot = findViewById<ViewGroup>(android.R.id.content)
         if (contentRoot != null) {
-            contentRoot.setBackgroundColor(Color.parseColor("#080D16"))
+            contentRoot.setBackgroundColor(Color.parseColor("#0B0F14"))
             ViewCompat.setOnApplyWindowInsetsListener(contentRoot) { v, insets ->
                 val bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()

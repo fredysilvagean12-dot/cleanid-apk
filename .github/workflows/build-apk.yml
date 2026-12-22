@@ -1,4 +1,4 @@
-name: Build CleanID Android (APK + AAB)
+name: Build CleanID APK & AAB
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Setup Java 21 (Temurin)
+      - name: Setup Java 21 (required by Capacitor 7 Android)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -53,14 +53,15 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Generate launcher PNGs from CleanID icon (fallback densities)
+      - name: Generate native mipmap icons from CleanID shield (#0B0F14)
         run: |
           python3 - <<'PYEOF'
           import os, subprocess, sys
           try:
               from PIL import Image
           except ImportError:
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "Pillow"])
+              subprocess.check_call(["sudo", "apt-get", "update", "-qq"])
+              subprocess.check_call(["sudo", "apt-get", "install", "-y", "-qq", "python3-pil"])
               from PIL import Image
 
           src = "assets/cleanid-icon.jpg"
@@ -69,6 +70,16 @@ jobs:
               sys.exit(0)
 
           img = Image.open(src).convert("RGBA")
+          bg_color = (11, 15, 20, 255)  # #0B0F14
+
+          def compose_square(target_size: int, padding_ratio: float = 0.0):
+              canvas = Image.new("RGBA", (target_size, target_size), bg_color)
+              inner = max(1, int(round(target_size * (1.0 - padding_ratio * 2))))
+              resized = img.resize((inner, inner), Image.Resampling.LANCZOS)
+              offset = ((target_size - inner) // 2, (target_size - inner) // 2)
+              canvas.paste(resized, offset, resized)
+              return canvas
+
           densities = {
               "mdpi": 48,
               "hdpi": 72,
@@ -79,17 +90,16 @@ jobs:
           for d, size in densities.items():
               out_dir = f"android/app/src/main/res/mipmap-{d}"
               os.makedirs(out_dir, exist_ok=True)
-              resized = img.resize((size, size), Image.Resampling.LANCZOS)
-              resized.save(os.path.join(out_dir, "ic_launcher.png"))
-              resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
+              icon = compose_square(size, 0.0)
+              icon.save(os.path.join(out_dir, "ic_launcher.png"))
+              icon.save(os.path.join(out_dir, "ic_launcher_round.png"))
               fg_size = int(round(size * 2.25))
-              fg = img.resize((fg_size, fg_size), Image.Resampling.LANCZOS)
+              fg = compose_square(fg_size, 0.14)
               fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
-          print("Generated CleanID launcher PNGs for all densities.")
+          print("Generated CleanID mipmap PNGs with #0B0F14 background.")
           PYEOF
 
-      - name: Prepare signing keystore (uses GitHub Secrets or generates CI signing key)
-        id: signing
+      - name: Prepare signing keystore (Secrets or temporary CI keystore)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -116,33 +126,34 @@ jobs:
             echo "CLEANID_KEYSTORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
             echo "CLEANID_KEY_ALIAS=cleanid-ci" >> "$GITHUB_ENV"
             echo "CLEANID_KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
-            echo "No release keystore secrets set — generated temporary CI signing keystore so APK and AAB are installable."
+            echo "Generated temporary CI keystore so release APK & AAB are signed and installable."
           fi
 
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
-      - name: Build Signed Release APK & AAB
+      - name: Build Debug APK, Signed Release APK & Signed AAB
         working-directory: android
-        run: ./gradlew assembleRelease bundleRelease --stacktrace --no-daemon
+        run: ./gradlew assembleDebug assembleRelease bundleRelease --stacktrace --no-daemon
 
-      - name: Prepare clean downloadable outputs
+      - name: Collect downloadable artifacts
         run: |
-          mkdir -p build-outputs
-          cp android/app/build/outputs/apk/release/app-release.apk build-outputs/CleanID-v1.0.0.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab build-outputs/CleanID-v1.0.0.aab
-          ls -lh build-outputs/
+          mkdir -p build-outputs/apk build-outputs/aab
+          cp android/app/build/outputs/apk/debug/app-debug.apk build-outputs/apk/app-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk build-outputs/apk/CleanID-v1.0.0.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab build-outputs/aab/CleanID-v1.0.0.aab
+          ls -lh build-outputs/apk build-outputs/aab
 
-      - name: Upload CleanID APK artifact
+      - name: Upload CleanID APK artifacts (debug + release)
         uses: actions/upload-artifact@v4
         with:
           name: CleanID-APK
-          path: build-outputs/CleanID-v1.0.0.apk
+          path: build-outputs/apk/
           retention-days: 30
 
-      - name: Upload CleanID AAB artifact
+      - name: Upload CleanID AAB artifact (Google Play Bundle)
         uses: actions/upload-artifact@v4
         with:
           name: CleanID-AAB
-          path: build-outputs/CleanID-v1.0.0.aab
+          path: build-outputs/aab/CleanID-v1.0.0.aab
           retention-days: 30

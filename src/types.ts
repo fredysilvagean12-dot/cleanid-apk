@@ -9,7 +9,7 @@ export type PlatformId =
 
 export type SessionMode = 'ephemeral' | 'isolated';
 
-export type UserAgentPreset = 'chrome' | 'firefox' | 'edge' | 'system';
+export type UserAgentPreset = 'chrome' | 'firefox' | 'edge' | 'random' | 'system';
 
 export type ShieldLevel = 'balanced' | 'strict';
 
@@ -51,7 +51,9 @@ export interface AuditEvent {
     | 'session_wiped'
     | 'all_wiped'
     | 'url_cleaned'
-    | 'settings_changed';
+    | 'settings_changed'
+    | 'mailbox_created'
+    | 'identity_destroyed';
   title: string;
   detail: string;
   profileId?: string;
@@ -108,4 +110,4 @@ export interface AppState {
   localSessionsLaunched: number;
 }
 
-export type TabId = 'shield' | 'profiles' | 'wizard' | 'audit' | 'settings';
+export type TabId = 'shield' | 'mail' | 'profiles' | 'wizard' | 'settings';
