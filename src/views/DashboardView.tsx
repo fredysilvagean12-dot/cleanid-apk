@@ -23,7 +23,7 @@ import type {
   TabId,
 } from '../types';
 import type { IpCheckResult } from '../services/ipCheck';
-import type { MailTmMailbox } from '../services/mailTm';
+import type { GuerrillaMailbox } from '../services/mailTm';
 import { computePrivacyScore, formatBytes } from '../utils/privacyScore';
 import { BrandShieldLogo } from '../components/BrandShieldLogo';
 import { copyToClipboard, openAndroidSettings } from '../services/cleanIdBridge';
@@ -35,7 +35,7 @@ interface DashboardViewProps {
   stats: NativeSessionStats;
   profiles: ContainerProfile[];
   ipResult: IpCheckResult;
-  mailbox: MailTmMailbox | null;
+  mailbox: GuerrillaMailbox | null;
   latestOtp: string | null;
   isCreatingMail: boolean;
   isDestroying: boolean;
@@ -216,13 +216,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
       </section>
 
-      {/* Module 1: Correo Virgen Mail.tm + OTP Quick Access */}
+      {/* Module 1: Correo Virgen Guerrilla Mail + OTP Quick Access */}
       <section className="glass-card-strong p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Mail className="h-4 w-4 text-emerald-400" />
             <h2 className="text-[14px] font-bold text-white">
-              Identidad Mail.tm
+              Identidad Guerrilla Mail
             </h2>
           </div>
           <button

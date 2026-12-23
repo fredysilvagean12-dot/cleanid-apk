@@ -5,17 +5,18 @@
 **CleanID** (`appId: "com.cleanid.app"`) es una aplicación Android híbrida construida con **Capacitor 7**, **React 19 + TypeScript + Tailwind CSS 4** y **Kotlin nativo**, 100% local en el dispositivo (costo S/ 0, sin servidores propios).
 
 ### Módulos implementados
-1. **Generador y Destructor de Correos Vírgenes (Mail.tm API):**
-   - `src/services/mailTm.ts`: descubre dominios activos en `https://api.mail.tm/domains`, genera usuario/contraseña criptográficos locales, crea cuenta y obtiene token JWT guardándolo en `@capacitor/preferences`.
-   - `src/views/MailView.tsx`: bandeja en tiempo real con auto-refresco cada **8 segundos**, extractor inteligente de OTP (4 a 8 dígitos) y botón grande **"Copiar código"**.
-   - **Destruir Identidad y Reiniciar:** envía `DELETE /accounts/{id}`, guarda la IP actual como referencia anterior, purga estado local y llama `wipeAllData()` nativo.
+1. **Generador y Destructor de Correos Vírgenes (Guerrilla Mail API):**
+   - `src/services/mailTm.ts`: crea un buzón con `GET https://api.guerrillamail.com/ajax.php?f=get_email_address`, guardando `email_addr` y `sid_token` en `@capacitor/preferences` para reutilizar la misma sesión.
+   - Consulta la bandeja con `f=check_email&seq=0&sid_token=<sid_token>` y lee cada correo con `f=fetch_email&email_id=<mail_id>&sid_token=<sid_token>`.
+   - `src/views/MailView.tsx`: bandeja en tiempo real con auto-refresco cada **8 segundos**, extractor inteligente de OTP (4 a 8 dígitos, prioridad 6) y botón grande **"Copiar código"**.
+   - **Destruir Identidad y Reiniciar:** envía `f=forget_me`, guarda la IP actual como referencia anterior, purga estado local y llama `wipeAllData()` nativo.
 2. **Verificador de Cambio de IP (Semáforo Anti-Rastreo):**
    - `src/services/ipCheck.ts`: consulta `api.ipify.org` (respaldo `api64.ipify.org`) y compara con la IP guardada en `@capacitor/preferences`.
    - Muestra semáforo **Verde** (*"IP Nueva / Limpia"*) o **Ámbar** (*"Misma IP anterior: activa y desactiva Modo Avión 5 segundos para renovar"*) con botón **"Recargar IP"**.
 3. **Contenedor Web Aislado con Purga Total (`CleanSessionActivity.kt`):**
    - Proceso Android dedicado (`:cleanid_browser`) con `WebView.setDataDirectorySuffix()` en Android 9+.
    - Antes de abrir cada nueva identidad ejecuta limpieza profunda (`CookieManager.removeAllCookies`, `WebStorage.deleteAllData`, caché y `WebViewDatabase`) y rota aleatoriamente el **User-Agent móvil** (`MOBILE_USER_AGENT_POOL`).
-   - **Barra superior flotante dentro del WebView** con accesos directos para **Copiar correo** y **Ver código OTP** (consultando Mail.tm en vivo sin salir del navegador aislado).
+   - **Barra superior fija sobre el WebView** (sin superponerse a la página) con accesos directos para **Copiar correo** y **Ver código OTP** (consultando Guerrilla Mail en vivo sin salir del navegador aislado).
    - Incluye bloqueador nativo de rastreadores (+110 dominios), limpieza de URLs y `Purgar y Cerrar`.
 4. **Interfaz Material You oscura (`#0B0F14`) + Safe Area:**
    - Paleta `#0B0F14` con acentos esmeralda (`#10B981`) y cian (`#06B6D4`).
@@ -36,12 +37,12 @@ cleanid-apk/
 ├── capacitor.config.ts                 # appId com.cleanid.app, fondo #0B0F14
 ├── src/
 │   ├── services/
-│   │   ├── mailTm.ts                   # Cliente API Mail.tm + extractor OTP
+│   │   ├── mailTm.ts                   # Cliente API Guerrilla Mail + extractor OTP
 │   │   ├── ipCheck.ts                  # Semáforo de IP anti-rastreo
 │   │   ├── cleanIdBridge.ts            # Puente Capacitor + rotación UA móvil
 │   │   └── storage.ts                  # Persistencia @capacitor/preferences
 │   ├── views/
-│   │   ├── DashboardView.tsx           # Semáforo IP, Mail.tm, lanzador web móvil
+│   │   ├── DashboardView.tsx           # Semáforo IP, Guerrilla Mail, lanzador web móvil
 │   │   ├── MailView.tsx                # Bandeja OTP en tiempo real (cada 8 s)
 │   │   ├── ProfilesView.tsx            # Contenedores aislados configurables
 │   │   ├── WizardView.tsx              # Checklist 7 pasos + limpiador URL + generador

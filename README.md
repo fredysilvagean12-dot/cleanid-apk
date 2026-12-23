@@ -11,11 +11,11 @@ Aplicación Android híbrida (**Capacitor 7 + React 19 + TypeScript + Kotlin Nat
 ## Los 4 Módulos Principales
 
 1. **Generador y Destructor de Correos Vírgenes (`src/services/mailTm.ts` + `MailView.tsx`):**
-   - Crea buzones reales aleatorios mediante `https://api.mail.tm` con un toque.
-   - Guarda su token localmente en `@capacitor/preferences`.
-   - Bandeja integrada en tiempo real con **auto-refresco cada 8 segundos**.
-   - Detecta y extrae automáticamente códigos **OTP (4 a 8 dígitos)** mostrando un botón grande **"Copiar código"**.
-   - Botón **"Destruir Identidad y Reiniciar"**: envía `DELETE /accounts/{id}` a Mail.tm, guarda la IP actual como referencia anterior, borra los rastros locales y purga el almacenamiento del WebView nativo.
+   - Crea buzones reales aleatorios mediante `https://api.guerrillamail.com/ajax.php` (`f=get_email_address`) con un toque.
+   - Guarda `email_addr` y `sid_token` localmente en `@capacitor/preferences` para no perder la sesión.
+   - Bandeja integrada en tiempo real con **auto-refresco cada 8 segundos** (`f=check_email&seq=0`).
+   - Detecta y extrae automáticamente códigos **OTP (4 a 8 dígitos, prioridad 6)** leyendo cada correo con `f=fetch_email`, y muestra un botón grande **"Copiar código"**.
+   - Botón **"Destruir Identidad y Reiniciar"**: envía `f=forget_me` a Guerrilla Mail, guarda la IP actual como referencia anterior, borra los rastros locales y purga el almacenamiento del WebView nativo.
 2. **Verificador de Cambio de IP — Semáforo Anti-Rastreo (`src/services/ipCheck.ts`):**
    - Consulta la IP pública vía `api.ipify.org` (respaldo `api64.ipify.org`) y la compara contra la IP previa guardada en `@capacitor/preferences`.
    - **Verde:** `"IP Nueva / Limpia"`.
@@ -23,7 +23,7 @@ Aplicación Android híbrida (**Capacitor 7 + React 19 + TypeScript + Kotlin Nat
 3. **Contenedor Web Aislado con Purga Total (`CleanSessionActivity.kt`):**
    - Abre las versiones web móviles de **TikTok, Instagram, Facebook, X y Discord** dentro de un proceso Android aislado (`:cleanid_browser`) con `WebView.setDataDirectorySuffix()` (Android 9+).
    - Ejecuta limpieza profunda antes de cada nueva identidad (`CookieManager.removeAllCookies`, `WebStorage.deleteAllData`, caché y `WebViewDatabase`) y rota aleatoriamente el **User-Agent móvil**.
-   - **Barra superior flotante dentro del WebView** con acceso rápido para **Copiar correo virgen** y **Ver código OTP** (consultando Mail.tm en vivo sin salir del contenedor).
+   - **Barra superior fija sobre el WebView** (sin superponerse a la página) con acceso rápido para **Copiar correo virgen** y **Ver código OTP** (consultando Guerrilla Mail en vivo sin salir del contenedor).
    - Incluye bloqueador nativo de rastreadores (+110 dominios), limpieza de URLs (`fbclid`, `igshid`, `ttclid`, `utm_*`), cookies de terceros bloqueadas, cabeceras `DNT`/`Sec-GPC` y botón **Purgar y Cerrar**.
 4. **Interfaz Material You Oscura + Branding (`#0B0F14`):**
    - Paleta oscura mate (`#0B0F14`), esmeralda (`#10B981`) y cian (`#06B6D4`).

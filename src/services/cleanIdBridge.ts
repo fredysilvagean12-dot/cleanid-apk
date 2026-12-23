@@ -13,7 +13,7 @@ import {
   pickRandomMobileUserAgent,
 } from '../data/platforms';
 import { sanitizeUrl } from '../utils/urlSanitizer';
-import type { MailTmMailbox } from './mailTm';
+import type { GuerrillaMailbox } from './mailTm';
 
 export interface LaunchBrowserOptions {
   url: string;
@@ -162,7 +162,7 @@ export async function launchProfileContainer(
   profile: ContainerProfile,
   customBlockedDomains: string[],
   options?: {
-    mailbox?: MailTmMailbox | null;
+    mailbox?: GuerrillaMailbox | null;
     latestOtp?: string | null;
     cleanBeforeLaunch?: boolean;
   }
@@ -196,7 +196,7 @@ export async function launchProfileContainer(
         customBlockedDomains,
         cleanBeforeLaunch: options?.cleanBeforeLaunch ?? profile.mode === 'ephemeral',
         mailAddress: options?.mailbox?.address ?? '',
-        mailToken: options?.mailbox?.token ?? '',
+        mailToken: options?.mailbox?.sidToken ?? '',
         latestOtp: options?.latestOtp ?? '',
       });
       return {

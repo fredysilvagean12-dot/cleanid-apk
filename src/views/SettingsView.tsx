@@ -295,8 +295,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           CleanID procesa el 100% de tus perfiles, bloqueos, registros y
           generadores de forma local en tu dispositivo (costo S/ 0, sin
           servidores propios). Las únicas llamadas externas son a{' '}
-          <span className="text-slate-300">api.mail.tm</span> (buzones vírgenes
-          temporales) y{' '}
+          <span className="text-slate-300">api.guerrillamail.com</span> (buzones
+          vírgenes temporales) y{' '}
           <span className="text-slate-300">api.ipify.org</span> (verificación
           local de cambio de IP).
         </p>

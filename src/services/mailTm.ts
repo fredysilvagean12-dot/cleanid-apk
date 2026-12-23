@@ -1,18 +1,18 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 
-export const MAIL_TM_BASE = 'https://guerrillamail.com/ajax.php';
-const MAILBOX_STORAGE_KEY = 'cleanid_mailtm_mailbox_v1';
+export const GUERRILLA_MAIL_BASE =
+  'https://api.guerrillamail.com/ajax.php';
+const MAILBOX_STORAGE_KEY = 'cleanid_guerrilla_mailbox_v1';
 
-export interface MailTmMailbox {
+export interface GuerrillaMailbox {
   id: string;
   address: string;
-  password: string;
-  token: string;
+  sidToken: string;
   createdAt: number;
 }
 
-export interface MailTmMessage {
+export interface GuerrillaMessage {
   id: string;
   fromAddress: string;
   fromName: string;
@@ -37,16 +37,22 @@ export function extractOtpCode(subject: string, body: string): string | null {
 }
 
 async function fetchApi(params: string): Promise<any> {
-  const url = `${MAIL_TM_BASE}?${params}`;
+  const url = `${GUERRILLA_MAIL_BASE}?${params}`;
   const res = await fetch(url, {
     method: 'GET',
     headers: { Accept: 'application/json' },
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  if (!res.ok) {
+    throw new Error(`Guerrilla Mail respondió HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  if (data && data.auth === false) {
+    throw new Error('MAILBOX_EXPIRED');
+  }
+  return data;
 }
 
-export async function saveMailbox(mailbox: MailTmMailbox): Promise<void> {
+export async function saveMailbox(mailbox: GuerrillaMailbox): Promise<void> {
   const raw = JSON.stringify(mailbox);
   if (Capacitor.isNativePlatform()) {
     await Preferences.set({ key: MAILBOX_STORAGE_KEY, value: raw });
@@ -55,7 +61,7 @@ export async function saveMailbox(mailbox: MailTmMailbox): Promise<void> {
   }
 }
 
-export async function loadMailbox(): Promise<MailTmMailbox | null> {
+export async function loadMailbox(): Promise<GuerrillaMailbox | null> {
   try {
     let raw: string | null = null;
     if (Capacitor.isNativePlatform()) {
@@ -65,8 +71,8 @@ export async function loadMailbox(): Promise<MailTmMailbox | null> {
       raw = localStorage.getItem(MAILBOX_STORAGE_KEY);
     }
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as MailTmMailbox;
-    return parsed && parsed.address && parsed.token ? parsed : null;
+    const parsed = JSON.parse(raw) as GuerrillaMailbox;
+    return parsed && parsed.address && parsed.sidToken ? parsed : null;
   } catch {
     return null;
   }
@@ -80,31 +86,40 @@ export async function clearLocalMailbox(): Promise<void> {
   }
 }
 
-export async function createVirginMailbox(): Promise<MailTmMailbox> {
-  const data = await fetchApi('f=get_email_address&lang=es');
+export async function createVirginMailbox(): Promise<GuerrillaMailbox> {
+  const data = await fetchApi('f=get_email_address&lang=es&site=guerrillamail.com');
   if (!data || !data.email_addr || !data.sid_token) {
-    throw new Error('No se pudo generar el correo temporal. Intenta de nuevo.');
+    throw new Error(
+      'Guerrilla Mail no devolvió un buzón válido. Intenta de nuevo.'
+    );
   }
-  const mailbox: MailTmMailbox = {
+  const mailbox: GuerrillaMailbox = {
     id: String(data.sid_token),
     address: String(data.email_addr),
-    password: '',
-    token: String(data.sid_token),
+    sidToken: String(data.sid_token),
     createdAt: Date.now(),
   };
   await saveMailbox(mailbox);
   return mailbox;
 }
 
-export async function fetchInboxMessages(mailbox: MailTmMailbox): Promise<MailTmMessage[]> {
-  const data = await fetchApi(`f=get_email_list&offset=0&sid_token=${encodeURIComponent(mailbox.token)}`);
+export async function fetchInboxMessages(
+  mailbox: GuerrillaMailbox
+): Promise<GuerrillaMessage[]> {
+  const data = await fetchApi(
+    `f=check_email&seq=0&sid_token=${encodeURIComponent(mailbox.sidToken)}`
+  );
   const list = Array.isArray(data?.list) ? data.list : [];
-  const messages: MailTmMessage[] = [];
+  const messages: GuerrillaMessage[] = [];
 
   for (const item of list.slice(0, 15)) {
     let fullText = String(item.mail_excerpt || '');
     try {
-      const detail = await fetchApi(`f=fetch_email&email_id=${encodeURIComponent(item.mail_id)}&sid_token=${encodeURIComponent(mailbox.token)}`);
+      const detail = await fetchApi(
+        `f=fetch_email&email_id=${encodeURIComponent(
+          item.mail_id
+        )}&sid_token=${encodeURIComponent(mailbox.sidToken)}`
+      );
       if (detail && detail.mail_body) {
         fullText = stripHtmlTags(String(detail.mail_body));
       }
@@ -112,6 +127,7 @@ export async function fetchInboxMessages(mailbox: MailTmMailbox): Promise<MailTm
       // mantener extracto
     }
     const subject = String(item.mail_subject || '(Sin asunto)');
+    const timestamp = Number(item.mail_timestamp);
     messages.push({
       id: String(item.mail_id),
       fromAddress: String(item.mail_from || 'desconocido'),
@@ -119,7 +135,9 @@ export async function fetchInboxMessages(mailbox: MailTmMailbox): Promise<MailTm
       subject,
       intro: String(item.mail_excerpt || ''),
       text: fullText,
-      createdAt: new Date().toISOString(),
+      createdAt: Number.isFinite(timestamp) && timestamp > 0
+        ? new Date(timestamp * 1000).toISOString()
+        : new Date().toISOString(),
       seen: Boolean(Number(item.mail_read)),
       otpCode: extractOtpCode(subject, fullText),
     });
@@ -127,16 +145,23 @@ export async function fetchInboxMessages(mailbox: MailTmMailbox): Promise<MailTm
   return messages;
 }
 
-export async function destroyMailbox(mailbox: MailTmMailbox | null): Promise<{ deletedRemote: boolean }> {
+export async function destroyMailbox(
+  mailbox: GuerrillaMailbox | null
+): Promise<{ deletedRemote: boolean }> {
   let deletedRemote = false;
-  if (mailbox && mailbox.token && mailbox.address) {
+  if (mailbox && mailbox.sidToken && mailbox.address) {
     try {
-      await fetchApi(`f=forget_me&email_addr=${encodeURIComponent(mailbox.address)}&sid_token=${encodeURIComponent(mailbox.token)}`);
+      await fetchApi(
+        `f=forget_me&email_addr=${encodeURIComponent(
+          mailbox.address
+        )}&sid_token=${encodeURIComponent(mailbox.sidToken)}`
+      );
       deletedRemote = true;
     } catch {
       deletedRemote = false;
     }
   }
+
   await clearLocalMailbox();
   return { deletedRemote };
 }

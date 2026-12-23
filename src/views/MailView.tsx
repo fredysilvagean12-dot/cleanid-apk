@@ -10,14 +10,15 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  AlertTriangle,
 } from 'lucide-react';
-import type { MailTmMailbox, MailTmMessage } from '../services/mailTm';
+import type { GuerrillaMailbox, GuerrillaMessage } from '../services/mailTm';
 import { copyToClipboard } from '../services/cleanIdBridge';
 import { formatRelativeTime } from '../utils/privacyScore';
 
 interface MailViewProps {
-  mailbox: MailTmMailbox | null;
-  messages: MailTmMessage[];
+  mailbox: GuerrillaMailbox | null;
+  messages: GuerrillaMessage[];
   latestOtp: string | null;
   secondsToRefresh: number;
   isCreating: boolean;
@@ -57,7 +58,7 @@ export const MailView: React.FC<MailViewProps> = ({
         <div>
           <h1 className="text-[19px] font-bold text-white">Correo Virgen</h1>
           <p className="text-[11.5px] text-slate-400">
-            Buzón real Mail.tm · Auto-refresco cada 8 s · 100% local
+            Buzón real Guerrilla Mail · Auto-refresco cada 8 s · 100% local
           </p>
         </div>
         {mailbox && (
@@ -87,8 +88,8 @@ export const MailView: React.FC<MailViewProps> = ({
           </h2>
           <p className="mt-1 text-[12px] leading-relaxed text-slate-400">
             Crea un correo real aleatorio vía{' '}
-            <span className="text-cyan-300">api.mail.tm</span> con un toque. Su
-            token se guarda únicamente en tu dispositivo.
+            <span className="text-cyan-300">api.guerrillamail.com</span> con un
+            toque. Su token de sesión se guarda únicamente en tu dispositivo.
           </p>
           <button
             type="button"
@@ -97,7 +98,7 @@ export const MailView: React.FC<MailViewProps> = ({
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-3.5 text-[13.5px] font-bold text-slate-950 shadow-lg shadow-emerald-950/50 active:scale-[0.98] transition-transform disabled:opacity-60"
           >
             <Plus className="h-4 w-4" />
-            {isCreating ? 'Creando buzón en Mail.tm…' : 'Generar Correo Virgen'}
+            {isCreating ? 'Creando buzón en Guerrilla Mail…' : 'Generar Correo Virgen'}
           </button>
         </section>
       ) : (
@@ -163,8 +164,12 @@ export const MailView: React.FC<MailViewProps> = ({
       )}
 
       {mailError && (
-        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-[11.5px] text-amber-200">
-          {mailError}
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-amber-400/60 bg-[#241A06] px-3 py-2.5 text-[11.5px] font-medium leading-snug text-amber-100 shadow-lg shadow-black/30"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1 break-words">{mailError}</span>
         </div>
       )}
 

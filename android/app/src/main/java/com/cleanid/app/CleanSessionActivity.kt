@@ -43,6 +43,7 @@ import androidx.core.view.WindowInsetsCompat
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
@@ -333,12 +334,12 @@ class CleanSessionActivity : AppCompatActivity() {
         }
 
         val copyMailBtn = TextView(this).apply {
-            text = if (mailAddress.isNotEmpty()) "📧 Copiar correo" else "📧 Sin buzón Mail.tm"
-            setTextColor(Color.parseColor(if (mailAddress.isNotEmpty()) "#67E8F9" else "#64748B"))
+            text = if (mailAddress.isNotEmpty()) "📧 Copiar correo" else "📧 Sin buzón Guerrilla Mail"
+            setTextColor(Color.parseColor(if (mailAddress.isNotEmpty()) "#67E8F9" else "#94A3B8"))
             setTypeface(typeface, Typeface.BOLD)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             gravity = Gravity.CENTER
-            background = roundedBg("#0C1E26", if (mailAddress.isNotEmpty()) "#06B6D4" else "#334155", 9)
+            background = roundedBg("#0C1E26", if (mailAddress.isNotEmpty()) "#06B6D4" else "#475569", 9)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply {
                 marginEnd = dp(5)
@@ -364,11 +365,11 @@ class CleanSessionActivity : AppCompatActivity() {
 
         val otpBtn = TextView(this).apply {
             text = if (latestOtp.isNotEmpty()) "🔑 OTP: $latestOtp" else "🔑 Ver código OTP"
-            setTextColor(Color.parseColor(if (mailToken.isNotEmpty() || latestOtp.isNotEmpty()) "#34D399" else "#64748B"))
+            setTextColor(Color.parseColor(if (mailToken.isNotEmpty() || latestOtp.isNotEmpty()) "#34D399" else "#94A3B8"))
             setTypeface(typeface, Typeface.BOLD)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             gravity = Gravity.CENTER
-            background = roundedBg("#0B261E", if (mailToken.isNotEmpty() || latestOtp.isNotEmpty()) "#10B981" else "#334155", 9)
+            background = roundedBg("#0B261E", if (mailToken.isNotEmpty() || latestOtp.isNotEmpty()) "#10B981" else "#475569", 9)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply {
                 marginStart = dp(5)
@@ -806,50 +807,49 @@ class CleanSessionActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(
                     this,
-                    "No hay buzón Mail.tm activo. Genera uno en la pestaña Correo.",
+                    "No hay buzón Guerrilla Mail activo. Genera uno en la pestaña Correo.",
                     Toast.LENGTH_SHORT
                 ).show()
             }
             return
         }
 
-        Toast.makeText(this, "Consultando bandeja Mail.tm…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Consultando bandeja Guerrilla Mail…", Toast.LENGTH_SHORT).show()
         Thread {
             var foundOtp: String? = latestOtp.ifEmpty { null }
             var foundSubject = ""
             var errorMsg: String? = null
             try {
-                val listConn = (URL("https://api.mail.tm/messages?page=1").openConnection() as HttpURLConnection).apply {
+                val encodedSid = URLEncoder.encode(mailToken, "UTF-8")
+                val listConn = (URL("https://api.guerrillamail.com/ajax.php?f=check_email&seq=0&sid_token=$encodedSid").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 8000
                     readTimeout = 8000
-                    setRequestProperty("Authorization", "Bearer $mailToken")
                     setRequestProperty("Accept", "application/json")
                 }
                 if (listConn.responseCode == 200) {
                     val raw = listConn.inputStream.bufferedReader().use { it.readText() }
                     val json = JSONObject(raw)
-                    val arr = json.optJSONArray("hydra:member")
+                    val arr = json.optJSONArray("list")
                     if (arr != null && arr.length() > 0) {
                         val limit = minOf(arr.length(), 5)
                         for (i in 0 until limit) {
                             val item = arr.getJSONObject(i)
-                            val msgId = item.optString("id", "")
-                            val subject = item.optString("subject", "")
-                            var body = item.optString("intro", "")
+                            val msgId = item.optString("mail_id", "")
+                            val subject = item.optString("mail_subject", "")
+                            var body = item.optString("mail_excerpt", "")
                             if (msgId.isNotEmpty()) {
                                 try {
-                                    val detailConn = (URL("https://api.mail.tm/messages/$msgId").openConnection() as HttpURLConnection).apply {
+                                    val detailConn = (URL("https://api.guerrillamail.com/ajax.php?f=fetch_email&email_id=${URLEncoder.encode(msgId, "UTF-8")}&sid_token=$encodedSid").openConnection() as HttpURLConnection).apply {
                                         requestMethod = "GET"
                                         connectTimeout = 7000
                                         readTimeout = 7000
-                                        setRequestProperty("Authorization", "Bearer $mailToken")
                                         setRequestProperty("Accept", "application/json")
                                     }
                                     if (detailConn.responseCode == 200) {
                                         val dRaw = detailConn.inputStream.bufferedReader().use { it.readText() }
                                         val dJson = JSONObject(dRaw)
-                                        val txt = dJson.optString("text", "")
+                                        val txt = dJson.optString("mail_body", "")
                                         if (txt.isNotBlank()) body = txt
                                     }
                                     detailConn.disconnect()
@@ -865,11 +865,11 @@ class CleanSessionActivity : AppCompatActivity() {
                         }
                     }
                 } else {
-                    errorMsg = "Mail.tm respondió HTTP ${listConn.responseCode}"
+                    errorMsg = "Guerrilla Mail respondió HTTP ${listConn.responseCode}"
                 }
                 listConn.disconnect()
             } catch (e: Exception) {
-                errorMsg = "Sin conexión al consultar Mail.tm."
+                errorMsg = "Sin conexión al consultar Guerrilla Mail."
             }
 
             runOnUiThread {
@@ -879,7 +879,7 @@ class CleanSessionActivity : AppCompatActivity() {
                     showOtpResultDialog(latestOtp, foundSubject.ifEmpty { mailAddress })
                 } else {
                     AlertDialog.Builder(this)
-                        .setTitle("Bandeja Mail.tm")
+                        .setTitle("Bandeja Guerrilla Mail")
                         .setMessage(errorMsg ?: "Aún no llega ningún código OTP a:\n$mailAddress\n\nIntenta de nuevo en unos segundos.")
                         .setPositiveButton("Reintentar") { _, _ -> fetchAndShowOtpDialog(otpButton) }
                         .setNegativeButton("Cerrar", null)

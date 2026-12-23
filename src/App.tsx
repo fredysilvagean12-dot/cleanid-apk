@@ -26,8 +26,8 @@ import {
   wipeProfileStorage,
 } from './services/cleanIdBridge';
 import {
-  type MailTmMailbox,
-  type MailTmMessage,
+  type GuerrillaMailbox,
+  type GuerrillaMessage,
   createVirginMailbox,
   destroyMailbox,
   fetchInboxMessages,
@@ -97,9 +97,9 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
-  // Module 1: Mail.tm Virgin Mailbox
-  const [mailbox, setMailbox] = useState<MailTmMailbox | null>(null);
-  const [messages, setMessages] = useState<MailTmMessage[]>([]);
+  // Module 1: Guerrilla Mail Virgin Mailbox
+  const [mailbox, setMailbox] = useState<GuerrillaMailbox | null>(null);
+  const [messages, setMessages] = useState<GuerrillaMessage[]>([]);
   const [isCreatingMail, setIsCreatingMail] = useState(false);
   const [isRefreshingMail, setIsRefreshingMail] = useState(false);
   const [isDestroying, setIsDestroying] = useState(false);
@@ -157,7 +157,7 @@ export function App() {
   }, []);
 
   const refreshInbox = useCallback(
-    async (targetMailbox?: MailTmMailbox | null) => {
+    async (targetMailbox?: GuerrillaMailbox | null) => {
       const box = targetMailbox ?? mailbox;
       if (!box) return;
       setIsRefreshingMail(true);
@@ -174,7 +174,7 @@ export function App() {
       } catch (err) {
         if (err instanceof Error && err.message === 'MAILBOX_EXPIRED') {
           setMailError(
-            'El buzón anterior expiró en Mail.tm. Destruye y genera uno nuevo.'
+            'La sesión del buzón expiró en Guerrilla Mail. Destruye y genera uno nuevo.'
           );
         } else {
           setMailError(
@@ -207,7 +207,9 @@ export function App() {
       showToast('Correo virgen listo para usar.');
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Error al conectar con Mail.tm.';
+        err instanceof Error
+          ? err.message
+          : 'Error al conectar con Guerrilla Mail.';
       setMailError(msg);
       showToast(msg);
     } finally {
@@ -236,7 +238,7 @@ export function App() {
       appendEvent({
         type: 'identity_destroyed',
         title: 'Identidad destruida y purgada',
-        detail: `${oldAddr} (${del.deletedRemote ? 'eliminado en Mail.tm' : 'limpiado local'})`,
+        detail: `${oldAddr} (${del.deletedRemote ? 'eliminado en Guerrilla Mail' : 'limpiado local'})`,
       });
 
       await Promise.all([refreshNativeData(), refreshIp()]);
@@ -277,7 +279,7 @@ export function App() {
     void saveAppState(state);
   }, [state, loaded]);
 
-  // 8-second real-time Mail.tm inbox auto-refresh
+  // 8-second real-time Guerrilla Mail inbox auto-refresh
   useEffect(() => {
     if (!mailbox) {
       setSecondsToRefresh(REFRESH_INTERVAL_SEC);
@@ -669,7 +671,7 @@ export function App() {
       {toast && (
         <div
           role="status"
-          className="pointer-events-none fixed bottom-20 left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 rounded-xl border border-emerald-500/40 bg-[#0D161E]/96 px-3.5 py-2.5 text-center text-[12px] font-medium text-emerald-100 shadow-xl backdrop-blur-md"
+          className="pointer-events-none fixed bottom-[calc(5rem+var(--safe-bottom))] left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 rounded-xl border border-emerald-500/40 bg-[#0D161E]/96 px-3.5 py-2.5 text-center text-[12px] font-medium text-emerald-100 shadow-xl backdrop-blur-md"
         >
           {toast}
         </div>
