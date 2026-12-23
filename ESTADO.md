@@ -29,8 +29,7 @@
 
 ## 3. Verificación
 - `npm run build` (ejecuta `tsc --noEmit` + `vite build`): **OK, sin errores de TypeScript**.
+- GitHub Actions **Build CleanID APK & AAB** run `51228200875` (commit `dc039a5`): **completado en verde**, con artefactos `CleanID-APK` y `CleanID-AAB`.
 
 ## 4. Siguiente paso exacto
-1. `git add . && git commit -m "feat: complete temporary mail module on Guerrilla Mail" && git push origin main`
-2. Supervisar GitHub Actions (**Build CleanID APK & AAB**) hasta que `CleanID-APK` y `CleanID-AAB` queden en verde.
-3. Instalar el APK y probar en un Android real: generar buzón Guerrilla Mail, recibir un correo, extraer el OTP de 6 dígitos, abrir el contenedor web y destruir la identidad.
+Instalar el APK desde **Actions → Build CleanID APK & AAB → Artifacts** y probar en un Android real: generar buzón Guerrilla Mail, recibir un correo, extraer el OTP de 6 dígitos, abrir el contenedor web y destruir la identidad.
