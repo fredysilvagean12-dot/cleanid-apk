@@ -84,3 +84,20 @@ cleanid-apk/
 
 - **Repositorio GitHub:** `https://github.com/fredysilvagean12-dot/cleanid-apk`
 - **Descarga de APK y AAB:** Pestaña **Actions** → flujo **Build CleanID APK & AAB** (en verde) → **Artifacts** (`CleanID-APK` y `CleanID-AAB`).
+
+---
+
+## 5. Comportamiento de sesión: mantener cuenta abierta y purga solo por decisión del usuario
+
+CleanID distingue dos modos de contenedor WebView aislado:
+
+- **Efímero (`ephemeral`)**: al cerrar el contenedor (`confirmOrFinish` / `onDestroy` en `CleanSessionActivity.kt`) se ejecutan `clearLiveWebSession()`, `CookieManager.removeAllCookies`, `WebStorage.deleteAllData`, `WebViewDatabase` y se marca un wipe pendiente de la carpeta `cleanid_<suffix>`. Es decir, **la sesión y cualquier cuenta iniciada se purgan sola al cerrar**. Es el modo por defecto cuando "Contenedores efímeros por defecto" está activado en Ajustes.
+- **Persistente aislado (`isolated`)**: al cerrar **no** se borra nada. Las cookies, `localStorage`, IndexedDB y la cuenta iniciada permanecen en la carpeta `cleanid_<suffix>` del dispositivo. Al volver a abrir el mismo perfil, la sesión sigue abierta. La purga solo ocurre cuando el usuario lo decide explícitamente: botón **"Purgar y Cerrar"** dentro del contenedor, **"Purgar datos del perfil"** en la lista de contenedores o **"Purga Total"** en Ajustes.
+
+### Flujo recomendado para crear una cuenta y conservar la sesión
+1. En **Contenedores**, crea un perfil para la plataforma (ej. Instagram) y selecciona **"Persistente aislado"** en lugar de "Efímero". Aparece un banner avisando que la sesión se mantendrá y que solo se purgará cuando tú decidas.
+2. Abre ese contenedor, registra/inicia sesión en la cuenta.
+3. Cierra el contenedor normalmente: **la sesión y la cuenta permanecen guardadas**.
+4. Cuando ya no necesites la sesión, usa **"Purgar datos del perfil"** o **"Purga Total"** desde Ajustes.
+
+Los cambios clave se implementaron en `src/App.tsx` (lanzar respetando el modo del perfil: `cleanBeforeLaunch` solo para efímeros), `src/views/ProfilesView.tsx` (banner informativo y toast de advertencia al abrir efímeros) y `src/views/SettingsView.tsx` (descripción del toggle global). El código nativo de `CleanSessionActivity.kt` ya respetaba el modo aislado sin auto-purga.
