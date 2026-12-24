@@ -119,6 +119,15 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
     setUsernameNote('');
   };
 
+  const handleLaunch = (profile: ContainerProfile) => {
+    if (profile.mode === 'ephemeral') {
+      onNotify(
+        'Sesión efímera: al cerrar este contenedor se purgarán cookies, caché y la cuenta iniciada. Para mantener la sesión abierta, edita el perfil y elige "Persistente aislado"; la purga solo la harás tú cuando decidas.'
+      );
+    }
+    onLaunchProfile(profile);
+  };
+
   const updateEditingSettings = <K extends keyof ProfileSettings>(
     key: K,
     value: ProfileSettings[K]
@@ -295,7 +304,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                 <div className="mt-3 flex items-center gap-2 border-t border-slate-800/80 pt-3">
                   <button
                     type="button"
-                    onClick={() => onLaunchProfile(profile)}
+                    onClick={() => handleLaunch(profile)}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/18 px-3 py-2 text-[12px] font-semibold text-emerald-300 ring-1 ring-emerald-500/35 active:scale-[0.98] transition-transform"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
@@ -431,6 +440,27 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({
                   </div>
                 </button>
               </div>
+
+              {mode === 'ephemeral' ? (
+                <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[11px] text-amber-200 leading-snug">
+                  <span className="font-semibold">Modo efímero:</span> esta sesión
+                  se purga sola al cerrar (cookies, caché y cuenta iniciada). Si
+                  vas a crear una cuenta y quieres que la sesión se mantenga,
+                  elige{' '}
+                  <span className="font-semibold text-emerald-300">
+                    Persistente aislado
+                  </span>
+                  . La purga solo la harás tú cuando decidas (botón purgar del
+                  perfil o Purga Total).
+                </div>
+              ) : (
+                <div className="mt-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-[11px] text-emerald-200 leading-snug">
+                  <span className="font-semibold">Sesión persistente:</span> la
+                  cuenta y las cookies se mantienen al cerrar el contenedor. Solo
+                  se purgarán cuando tú lo decidas (botón purgar del perfil o
+                  Purga Total).
+                </div>
+              )}
 
               <div>
                 <label className="text-[11.5px] font-medium text-slate-300">

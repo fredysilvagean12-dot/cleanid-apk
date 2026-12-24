@@ -109,7 +109,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="mt-3 divide-y divide-slate-800/80">
           <ToggleRow
             label="Contenedores efímeros por defecto"
-            description="Purga cookies y caché al cerrar cada sesión."
+            description={
+              defaults.autoWipeOnClose
+                ? 'Los nuevos contenedores se purgan al cerrar. Usa "Persistente aislado" en un perfil para mantener su sesión y cuenta.'
+                : 'Los nuevos contenedores mantienen su sesión y cuenta al cerrar; solo se purgan cuando tú lo decidas.'
+            }
             checked={defaults.autoWipeOnClose}
             onChange={(v) => {
               onUpdateDefaults({

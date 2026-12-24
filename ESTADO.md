@@ -2,34 +2,22 @@
 
 ## 1. Lo completado
 - Migración completa del módulo de correo temporal a **Guerrilla Mail** (`https://api.guerrillamail.com/ajax.php`) en la app web y en el contenedor nativo.
-- **`src/services/mailTm.ts`:**
-  - `createVirginMailbox()` usa `f=get_email_address` y guarda `email_addr` + `sid_token`.
-  - `fetchInboxMessages()` usa `f=check_email&seq=0&sid_token=<sid_token>` y lee cada correo con `f=fetch_email&email_id=<mail_id>&sid_token=<sid_token>`.
-  - `destroyMailbox()` usa `f=forget_me` y limpia el almacenamiento local.
-  - Interfaces renombradas a `GuerrillaMailbox` / `GuerrillaMessage`; la sesión se restaura desde `@capacitor/preferences`.
-  - Extractor OTP de 4–8 dígitos con prioridad al código de 6 dígitos.
-- **`src/App.tsx`:** tipos `GuerrillaMailbox`/`GuerrillaMessage`, mensajes de error/estado de Guerrilla Mail y toast ajustado a la safe area inferior.
-- **`src/views/MailView.tsx`:** textos de Guerrilla Mail y banner de error de alto contraste (`role="alert"`, fondo ámbar oscuro, texto claro e ícono).
-- **`src/views/DashboardView.tsx` / `src/views/SettingsView.tsx`:** tipos, títulos y manifiesto de privacidad actualizados a Guerrilla Mail.
-- **`src/services/cleanIdBridge.ts`:** el WebView nativo recibe `mailToken` desde `mailbox.sidToken`.
-- **`CleanSessionActivity.kt`:** consulta `check_email`/`fetch_email` con `sid_token` y `mail_id` codificados (`URLEncoder`), textos de Guerrilla Mail y contraste de la barra Correo/OTP mejorado. La barra sigue fija encima del WebView (no se superpone a la página).
-- **Documentación:** `README.md` y `REPORTE_PROYECTO.md` actualizados a Guerrilla Mail.
+- **Persistencia de sesión al crear cuenta:** se corrigió el comportamiento para que una sesión de cuenta (cookies, login, localStorage) se mantenga abierta y no se purge sola.
+  - `src/App.tsx`: los lanzamientos de contenedor respetan ahora el modo del perfil (`cleanBeforeLaunch = profile.mode === 'ephemeral'`). Un perfil **Persistente aislado** (`isolated`) ya no se limpia al abrir, por lo que la cuenta iniciada se conserva.
+  - `src/views/ProfilesView.tsx`: al crear/editar un perfil se muestra un banner informativo: en modo efímero se advierte que la sesión se purga al cerrar y se recomienda "Persistente aislado" para crear cuentas y mantener la sesión; en modo persistente se indica que solo se purga cuando el usuario lo decida. Al abrir un perfil efímero se muestra un toast de advertencia.
+  - `src/views/SettingsView.tsx`: el toggle global "Contenedores efímeros por defecto" describe ahora el efecto sobre la sesión y cómo anularlo por perfil.
+  - `android/app/src/main/java/com/cleanid/app/CleanSessionActivity.kt`: ya se comportaba correctamente — en modo `ephemeral=false` (`isolated`) `confirmOrFinish()`/`onDestroy()` no llaman a `wipeAndExit()` ni marcan pending wipe; los datos permanecen en la carpeta `cleanid_<suffix>` hasta que el usuario pulse "Purgar y Cerrar" o "Purga Total".
+- `npm run build` (`tsc --noEmit` + `vite build`): **OK, sin errores de TypeScript**.
 
 ## 2. Archivos modificados
 - `ESTADO.md`
-- `README.md`
-- `REPORTE_PROYECTO.md`
-- `android/app/src/main/java/com/cleanid/app/CleanSessionActivity.kt`
 - `src/App.tsx`
-- `src/services/cleanIdBridge.ts`
-- `src/services/mailTm.ts`
-- `src/views/DashboardView.tsx`
-- `src/views/MailView.tsx`
+- `src/views/ProfilesView.tsx`
 - `src/views/SettingsView.tsx`
 
-## 3. Verificación
-- `npm run build` (ejecuta `tsc --noEmit` + `vite build`): **OK, sin errores de TypeScript**.
-- GitHub Actions **Build CleanID APK & AAB** run `51228200875` (commit `dc039a5`): **completado en verde**, con artefactos `CleanID-APK` y `CleanID-AAB`.
+## 3. Verificación pendiente
+- Subir cambios a GitHub y verificar que GitHub Actions (Build CleanID APK & AAB) termine en verde con artefactos APK y AAB.
+- Instalar el APK y probar: crear un perfil "Persistente aislado", abrirlo, iniciar sesión en una cuenta, cerrar el contenedor, volver a abrir y comprobar que la sesión sigue abierta; purgar solo cuando el usuario lo decida.
 
 ## 4. Siguiente paso exacto
-Instalar el APK desde **Actions → Build CleanID APK & AAB → Artifacts** y probar en un Android real: generar buzón Guerrilla Mail, recibir un correo, extraer el OTP de 6 dígitos, abrir el contenedor web y destruir la identidad.
+Hacer `git add .`, `git commit -m "feat: mantener sesión abierta al crear cuenta; modo persistente no se purga solo"` y `git push`; luego verificar el run de GitHub Actions.

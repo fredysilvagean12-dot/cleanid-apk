@@ -368,7 +368,9 @@ export function App() {
     async (platform: PlatformId) => {
       const existing = state.profiles.find((p) => p.platform === platform);
       if (existing) {
-        await handleLaunchProfile(existing, true);
+        // Un perfil aislado/persistente no se limpia al abrir para que la sesión
+        // (cookies, cuenta iniciada) se mantenga. Solo los efímeros se limpian.
+        await handleLaunchProfile(existing, existing.mode === 'ephemeral');
         return;
       }
       const preset = PLATFORM_PRESETS[platform];
@@ -395,7 +397,7 @@ export function App() {
           enableJavascript: true,
         },
       };
-      await handleLaunchProfile(tempProfile, true);
+      await handleLaunchProfile(tempProfile, tempProfile.mode === 'ephemeral');
     },
     [state.profiles, state.defaults, mailbox, handleLaunchProfile]
   );
@@ -425,7 +427,7 @@ export function App() {
           enableJavascript: true,
         },
       };
-      await handleLaunchProfile(tempProfile, true);
+      await handleLaunchProfile(tempProfile, tempProfile.mode === 'ephemeral');
     },
     [state.defaults, mailbox, handleLaunchProfile]
   );
@@ -641,7 +643,7 @@ export function App() {
             onAddProfile={handleAddProfile}
             onUpdateProfile={handleUpdateProfile}
             onDeleteProfile={handleDeleteProfile}
-            onLaunchProfile={(p) => void handleLaunchProfile(p, true)}
+            onLaunchProfile={(p) => void handleLaunchProfile(p, p.mode === 'ephemeral')}
             onWipeProfile={(p) => void handleWipeProfile(p)}
             onNotify={showToast}
           />
